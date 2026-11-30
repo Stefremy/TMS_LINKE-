@@ -9,6 +9,7 @@ import { ClientBreadcrumb, ClientSidebarNav, ClientTopHeaderAction } from "./Cli
 import { Toaster } from "@/components/ui/toaster"
 import { ConfirmDialogHost } from "@/components/ui/confirm-dialog"
 import type { requirePortalStore } from "@/lib/client-portal/access"
+import { ClientChatBubble } from "./ClientChatBubble"
 import { ClientScopeProvider } from "./ClientScope"
 import { ClientAnnouncements } from "./ClientAnnouncements"
 import { ClientMessagesProvider } from "./ClientMessages"
@@ -103,6 +104,7 @@ export function ClientPortalShell({ children, store, isSuspended = false, access
       </div>
       <Toaster />
       <ConfirmDialogHost />
+      <ClientChatBubble />
     </div>
     </ClientMessagesProvider>
     </ClientScopeProvider>

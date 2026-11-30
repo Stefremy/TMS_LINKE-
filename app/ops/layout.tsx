@@ -5,6 +5,7 @@ import { OpsSidebar } from "./components/OpsSidebar"
 import { getMyProfile } from "@/lib/auth/profile"
 import { NotificationBell } from "./components/NotificationBell"
 import { OpsLiveToasts } from "./components/OpsLiveToasts"
+import { OpsClientChatBubble } from "./components/OpsClientChat"
 import { Toaster } from "@/components/ui/toaster"
 import { TrackingQuickBar } from "./components/TrackingQuickBar"
 import { OpsPageSurface } from "./components/OpsPageSurface"
@@ -44,6 +45,7 @@ export default async function OpsLayout({
       <OpsSidebar key={user.id} canAccessDocuments={canAccessStaffDocuments(authContext)} canSendMessages={canSendClientMessages(authContext)} access={access} />
       {user?.id && <OpsLiveToasts viewerId={user.id} />}
       <Toaster />
+      {canSendClientMessages(authContext) && <OpsClientChatBubble />}
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
