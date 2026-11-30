@@ -37,6 +37,7 @@ import { fetchOfficialShipmentLabel } from "@/lib/official-shipment-label"
 import { Button } from "@/components/ui/button"
 import { CarrierMeasurementsPanel } from '@/components/shipments/CarrierMeasurementsPanel'
 import { ShipmentChargeBreakdown } from "@/components/shipments/ShipmentChargeBreakdown"
+import { ShipmentPriceEditor } from "./ShipmentPriceEditor"
 
 interface ShipmentLateralDrawerProps {
   shipment: ShipmentDrawerRecord | null
@@ -469,6 +470,8 @@ export function ShipmentLateralDrawer({
             <div className="border-t border-[var(--border-subtle)] pt-2">
               <ShipmentChargeBreakdown shipmentId={String(shipment.rawId || shipment.id)} sellPrice={shipment.sell_price ?? shipment.rawShipment?.sell_price} />
             </div>
+            <ShipmentPriceEditor shipmentId={String(shipment.rawId || shipment.id)} sellPrice={shipment.sell_price ?? shipment.rawShipment?.sell_price}
+              onAdjusted={price => onUpdateShipment?.({ ...shipment, sell_price: price })} />
           </div>
         </div>
 

@@ -10,7 +10,7 @@ export async function reconcileCarrierWeight(db: SupabaseClient, tenant: string,
     const [native, snapshot, observation] = await Promise.all([
       db.from('shipments').select('id,client_id,tenant_id,sell_price,buy_price,billing_statement_id,status,carrier_code,carrier_tracking_number')
         .eq('tenant_id', tenant).eq('id', shipmentId).maybeSingle(),
-      db.from('audit_log').select('id,client_id:details->>client_id,weight_kg:details->weight_kg,billing_weight_kg:details->billing_weight_kg,package_count:details->package_count,base_price:details->base_price,fuel_tax_amount:details->fuel_tax_amount,special_fees_amount:details->special_fees_amount,weight_pricing_basis:details->weight_pricing_basis').eq('tenant_id', tenant).eq('action', 'shipment_data').eq('details->>id', shipmentId)
+      db.from('audit_log').select('id,client_id:details->>client_id,weight_kg:details->weight_kg,billing_weight_kg:details->billing_weight_kg,package_count:details->package_count,base_price:details->base_price,fuel_tax_amount:details->fuel_tax_amount,special_fees_amount:details->special_fees_amount,weight_pricing_basis:details->weight_pricing_basis,manual_price_adjusted_at:details->>manual_price_adjusted_at').eq('tenant_id', tenant).eq('action', 'shipment_data').eq('details->>id', shipmentId)
         .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
       db.from('audit_log').select('id,details').eq('tenant_id', tenant).eq('action', 'shipment_carrier_measurements').eq('details->>shipment_id', shipmentId)
         .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
@@ -24,6 +24,7 @@ export async function reconcileCarrierWeight(db: SupabaseClient, tenant: string,
         saved.measurements.source !== (saved.carrier === 'ctt' ? 'ctt_events_v3' : 'correos_tracking')) return { status: 'unchanged', message: 'Sem peso da transportadora disponível.' }
     const measured = latestCarrierReadings([saved])
     if (Number(details.package_count ?? 1) > 1) return { status: 'review_required', message: 'Envio com vários volumes: confirme se o peso comunicado é o total antes de ajustar.' }
+    if (details.manual_price_adjusted_at) return { status: 'review_required', message: 'Preço ajustado manualmente no OPS; o peso da transportadora não altera este envio.' }
     const basis = details.weight_pricing_basis as unknown as WeightPricingBasis | undefined
     if (!basis) return { status: 'review_required', message: 'Envio anterior ao registo da tarifa original; requer revisão no OPS.' }
     const realKg = weightInKg(measured?.weight, saved.carrier === 'ctt' ? process.env.CTT_MEASURED_WEIGHT_UNIT : undefined)
