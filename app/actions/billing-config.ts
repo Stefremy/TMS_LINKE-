@@ -58,6 +58,7 @@ export async function saveBillingConfigAction(config: Partial<BillingConfig>): P
       articleDesignation: (config.articleDesignation || current.articleDesignation || "Serviço de Transporte").trim(),
       articleSummary: (config.articleSummary ?? current.articleSummary ?? "").trim(),
       invoiceIban: (config.invoiceIban ?? current.invoiceIban ?? "").replace(/\s+/g, " ").trim().toUpperCase(),
+      accountantEmail: (config.accountantEmail ?? current.accountantEmail ?? "").trim().toLowerCase(),
     }
     // The document set belongs to one Moloni company: keep one per environment.
     const byEnv = { test: stored.documentSetIdByEnvironment?.test ?? stored.defaultDocumentSetId ?? null,

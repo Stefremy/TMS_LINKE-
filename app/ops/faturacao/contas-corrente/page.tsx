@@ -8,6 +8,7 @@ import { getBillingStatementsAction, getCustomInvoicesAction, getMoloniConfigAct
 import { CustomInvoicesPanel } from "./CustomInvoicesPanel"
 import ContasCorrenteClient from "./ContasCorrenteClient"
 import { getBillingConfigAction } from "@/app/actions/billing-config"
+import { getSaftHistoryAction } from "@/app/actions/saft"
 import { requirePermission } from '@/lib/auth/context'
 import { recurringPlanningPreview, loadPeriodStatements } from '@/lib/billing/recurring-statements'
 import { billingViewSelection } from '@/lib/billing/view-filters'
@@ -22,7 +23,7 @@ export default async function ContasCorrentePage({ searchParams }: { searchParam
 
   const ctx = await requirePermission('Faturação & Contas Correntes')
   const selection = billingViewSelection(await searchParams || {})
-  const [clients, shipments, statements, moloniConfig, recurring, periodStatements, customInvoices, billingConfig] = await Promise.all([
+  const [clients, shipments, statements, moloniConfig, recurring, periodStatements, customInvoices, billingConfig, saftHistory] = await Promise.all([
     getClientesAction(),
     getShipmentsAction({ includeLabels: false, createdAfter: recentShipmentCutoff() }),
     getBillingStatementsAction(),
@@ -31,6 +32,7 @@ export default async function ContasCorrentePage({ searchParams }: { searchParam
     loadPeriodStatements(ctx.tenant_id),
     getCustomInvoicesAction(),
     getBillingConfigAction(),
+    getSaftHistoryAction().catch(() => []),
   ])
 
   const planning = await loadBillingStatistics(clients)
@@ -62,7 +64,7 @@ export default async function ContasCorrentePage({ searchParams }: { searchParam
         defaultPaymentDays={billingConfig.defaultPaymentDays ?? 30}
         periodStatements={periodStatements}
         canDeleteTests={canHardDeleteShipments(ctx)}
-        planningPanel={<BillingPlanningPanel statistics={planning.data} statisticsError={planning.error} recurring={recurring} />}
+        planningPanel={<BillingPlanningPanel statistics={planning.data} statisticsError={planning.error} recurring={recurring} accountantEmail={billingConfig.accountantEmail} saftHistory={saftHistory} />}
         customInvoicesPanel={<CustomInvoicesPanel invoices={customInvoices} moloniConnected={Boolean(moloniConfig?.isConnected)} />}
       />
     </div>

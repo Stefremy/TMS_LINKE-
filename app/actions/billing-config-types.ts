@@ -18,6 +18,8 @@ export interface BillingConfig {
   defaultDocumentSetId?: number | null
   /** IBAN printed on every invoice (Moloni notes). Empty = not shown. */
   invoiceIban: string
+  /** Who receives the monthly SAF-T (sent by hand from Moloni); only drives the reminder. */
+  accountantEmail?: string
 }
 
 export const DEFAULT_BILLING_CONFIG: BillingConfig = {
@@ -34,4 +36,5 @@ export const DEFAULT_BILLING_CONFIG: BillingConfig = {
   defaultPaymentDays: 30,
   defaultDocumentSetId: null,
   invoiceIban: "",
+  accountantEmail: "",
 }

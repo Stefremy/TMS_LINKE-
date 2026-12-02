@@ -1,17 +1,19 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { CalendarClock, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
+import { CalendarClock, ChevronDown, ChevronRight, FileArchive, RefreshCw } from 'lucide-react'
 import { AnimatedDisclosure } from './AnimatedDisclosure'
 import type { BillingStatisticsData } from '@/lib/billing/statistics'
 import type { RecurringPreview } from '@/lib/billing/recurring-statements'
 import { lisbonDate } from '@/lib/billing/recurring-periods'
 import { buildBillingPlanning, countdownLabel, filterBillingPlanning, outstandingWithVat } from '@/lib/billing/planning'
 import { getInvoiceTotalsWithVatAction } from '@/app/actions/moloni'
+import { saftReminder, saftMonthLabel } from '@/lib/billing/saft-reminder'
+import { markSaftSentAction, type SaftSentRecord } from '@/app/actions/saft'
 
-export function BillingPlanningPanel({ statistics, statisticsError, recurring }: {
-  statistics: BillingStatisticsData | null; statisticsError?: string; recurring: RecurringPreview
+export function BillingPlanningPanel({ statistics, statisticsError, recurring, accountantEmail, saftHistory = [] }: {
+  statistics: BillingStatisticsData | null; statisticsError?: string; recurring: RecurringPreview; accountantEmail?: string; saftHistory?: SaftSentRecord[]
 }) {
   const router = useRouter()
   const [today, setToday] = useState(statistics?.today || recurring.previewDate)
@@ -26,6 +28,15 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring }:
     const timer = setInterval(update, 60000)
     return () => clearInterval(timer)
   }, [])
+  const saft = saftReminder(today)
+  const [saftPending, startSaft] = useTransition()
+  const [saftError, setSaftError] = useState('')
+  const saftSent = Boolean(saft && saftHistory.some(r => r.period === saft.period))
+  const markSaftSent = () => saft && startSaft(async () => {
+    const res = await markSaftSentAction(saft.period, accountantEmail || '')
+    setSaftError(res.success ? '' : res.error || 'Não foi possível registar o envio.')
+    if (res.success) router.refresh()
+  })
   const rows = useMemo(() => buildBillingPlanning(statistics, recurring, today, horizon), [statistics, recurring, today, horizon])
   const filtered = useMemo(() => filterBillingPlanning(rows, filter, search), [rows, filter, search])
   const pageCount = Math.max(1, Math.ceil(filtered.length / 10)), current = Math.min(page, pageCount)
@@ -80,6 +91,24 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring }:
           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-[var(--text-tertiary)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent)] motion-reduce:transition-none" /></span>
       </button>)}
     </div>
+    {saft && !saftSent && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[var(--border-subtle)] bg-[#FBF6EC] px-3 py-2 text-[11px] text-[#5C4520]">
+      <FileArchive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[#936A32]" />
+      <span className="min-w-0 flex-1"><strong>SAF-T de {saft.label}:</strong> exportar no Moloni (faturas, faturas-recibo, recibos e notas de crédito) e enviar {accountantEmail ? <>a <strong>{accountantEmail}</strong></> : <>ao contabilista — <a href="/ops/configuracao/faturacao" className="font-semibold underline">definir email</a></>}.</span>
+      <a href="https://www.moloni.pt/suporte/index.php?action=getFaqDetail&id=236" target="_blank" rel="noreferrer" className="font-semibold underline">Como exportar</a>
+      <a href="https://www.moloni.pt/" target="_blank" rel="noreferrer" className="font-semibold underline">Abrir Moloni</a>
+      {accountantEmail && <a href={`mailto:${accountantEmail}?subject=${encodeURIComponent(`SAF-T ${saft.label}`)}`} className="font-semibold underline">Escrever email</a>}
+      <button type="button" onClick={markSaftSent} disabled={saftPending} className="rounded-md border border-[#936A32] px-2 py-0.5 font-semibold hover:bg-[#F3E7CF] disabled:opacity-50">{saftPending ? 'A registar…' : 'Já enviei'}</button>
+      {saftError && <span role="alert" className="w-full text-[#9F433B]">{saftError}</span>}
+    </div>}
+    {saftHistory.length > 0 && <details className="border-t border-[var(--border-subtle)] px-3 py-2 text-[11px]">
+      <summary className="cursor-pointer font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Historial SAF-T ({saftHistory.length})</summary>
+      <table className="mt-2 w-full text-left"><thead className="text-[var(--text-secondary)]"><tr><th className="py-1 pr-2">Mês</th><th className="py-1 pr-2">Enviado em</th><th className="py-1 pr-2">Por</th><th className="py-1">Para</th></tr></thead>
+        <tbody className="divide-y divide-[var(--border-subtle)]">{saftHistory.map(r => <tr key={`${r.period}:${r.sentAt}`}>
+          <td className="py-1 pr-2 font-medium">{saftMonthLabel(r.period)}</td>
+          <td className="py-1 pr-2 whitespace-nowrap tabular-nums">{new Date(r.sentAt).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', dateStyle: 'short', timeStyle: 'short' })}</td>
+          <td className="py-1 pr-2">{r.sentBy}</td><td className="py-1">{r.email || '—'}</td>
+        </tr>)}</tbody></table>
+    </details>}
     {statisticsError && <p role="alert" className="px-3 py-2 text-[11px] text-[#9F433B]">{statisticsError}</p>}
     {!recurring.ready && <p role="alert" className="px-3 py-2 text-[11px] text-[#936A32]">Não foi possível calcular os próximos dias de faturação. {recurring.error}</p>}
     <AnimatedDisclosure open={open} id="billing-planning-details">

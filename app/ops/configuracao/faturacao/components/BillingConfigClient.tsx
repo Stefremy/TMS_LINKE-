@@ -568,6 +568,21 @@ export function BillingConfigClient({ initialConfig, moloniDetails, automationSe
                   <p className="mt-1 text-[10px] text-slate-500">Aparece nas observações de todas as faturas novas.</p>
                 </div>
 
+                <div>
+                  <label htmlFor="billing-accountant-email" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Email do contabilista (SAF-T)
+                  </label>
+                  <input
+                    id="billing-accountant-email"
+                    type="email"
+                    value={config.accountantEmail || ""}
+                    onChange={(e) => updateConfig({ accountantEmail: e.target.value })}
+                    placeholder="contabilista@exemplo.pt"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded text-slate-900 shadow-2xs"
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">No início de cada mês a agenda de faturação lembra-o de exportar o SAF-T do Moloni e enviá-lo para aqui.</p>
+                </div>
+
                 {moloniDetails?.documentSets && moloniDetails.documentSets.length > 0 && (
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
