@@ -54,7 +54,7 @@ export async function GET(
       }
     }
 
-    const pdfBuffer = await generateStatementPdfBuffer({
+    const extrato = {
       statementNumber: details.statement_number || "EXT-0000/00-0000",
       clientName: (client && invoiceRecipient(client).name) || details.client_name || "Cliente TMS",
       clientNif: client ? invoiceRecipient(client).nif : "",
@@ -64,9 +64,22 @@ export async function GET(
       dateStr: details.created_at ? new Date(details.created_at).toLocaleDateString("pt-PT") : new Date().toLocaleDateString("pt-PT"),
       totalValue: Number(details.total_value || 0),
       shipments: enrichedShipments
-    })
-
+    }
     const safeFilename = (details.statement_number || "extrato").replace(/[\/\\]/g, "_")
+
+    // ?format=xlsx: the same extrato as an Excel file.
+    if (request.nextUrl.searchParams.get("format") === "xlsx") {
+      const { generateStatementExcelBuffer } = await import("@/lib/services/billing/statement-excel")
+      return financialPdfResponse(new Uint8Array(generateStatementExcelBuffer(extrato)), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="Extrato_${safeFilename}.xlsx"`,
+        },
+      })
+    }
+
+    const pdfBuffer = await generateStatementPdfBuffer(extrato)
     const isInline = request.nextUrl.searchParams.get("inline") === "1" || request.nextUrl.searchParams.get("inline") === "true"
     const disposition = isInline ? "inline" : "attachment"
 

@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/server'
 import { ensureRecurringInvoice, recurringInvoiceAttachment } from '@/lib/billing/recurring-invoices'
 import { sendEmail } from '@/lib/email/resend'
 import { generateStatementPdfBuffer } from '@/lib/services/billing/statement-pdf'
+import { generateStatementExcelBuffer } from '@/lib/services/billing/statement-excel'
 import {
   addCalendarDays, billingRecipient, eligibleRecurringClient, isBillingDeliveryHour,
   lisbonDate, periodForClient, periodLabel, selectPeriodShipments, shipmentTotal,
@@ -161,18 +162,21 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&a
 
 export async function statementEmail(statement: PeriodStatement, recipient: string, isTest = false): Promise<StatementEmail> {
   const label = periodLabel(statement.period_start, statement.period_end)
-  const pdf = await generateStatementPdfBuffer({ statementNumber: statement.statement_number,
+  const extrato = { statementNumber: statement.statement_number,
     clientName: statement.client_snapshot.name, clientNif: statement.client_snapshot.nif,
     clientAddress: statement.client_snapshot.address, clientCity: statement.client_snapshot.city,
     clientEmail: recipient, dateStr: lisbonDate(statement.created_at).split('-').reverse().join('/'),
     periodLabel: label, totalValue: statement.total_value,
     shipments: statement.shipments.map(s => ({ ...s, sell_price: Number(s.sell_price) })),
-  })
+  }
+  const pdf = await generateStatementPdfBuffer(extrato)
+  const fileBase = `${isTest ? 'TESTE_' : ''}Extrato_${statement.statement_number.replace(/[^a-zA-Z0-9_-]/g, '_')}`
   const amount = statement.total_value.toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' })
   return { to: recipient, from: process.env.STORE_FROM_EMAIL || 'notificacoes@linke.pt',
     subject: `${isTest ? '[TESTE] ' : ''}Linke | Extrato de envios · ${label}`,
     html: periodStatementHtml({isTest,client_name:statement.client_name,label,shipments_count:statement.shipments_count,amount,statement_number:statement.statement_number}),
-    attachments: [{ filename: `${isTest ? 'TESTE_' : ''}Extrato_${statement.statement_number.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`, content: pdf.toString('base64') }],
+    attachments: [{ filename: `${fileBase}.pdf`, content: pdf.toString('base64') },
+      { filename: `${fileBase}.xlsx`, content: generateStatementExcelBuffer(extrato).toString('base64') }],
   }
 }
 

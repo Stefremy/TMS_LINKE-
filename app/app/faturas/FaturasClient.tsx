@@ -90,8 +90,9 @@ export default function FaturasClient({
             <p className="text-slate-500 mt-2">Ainda não existem faturas ou extratos emitidos para a sua conta.</p>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-2xs">
-            <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 min-w-[640px] grid grid-cols-12 gap-4 items-center">
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto md:overflow-visible shadow-2xs">
+            {/* Scroll sideways only on small screens: overflow would otherwise clip the Ações menu. */}
+            <div className="bg-slate-50 rounded-t-2xl border-b border-slate-200 px-6 py-4 min-w-[640px] grid grid-cols-12 gap-4 items-center">
               <div className="col-span-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Documento</div>
               <div className="col-span-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Data</div>
               <div className="col-span-2 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Valor</div>

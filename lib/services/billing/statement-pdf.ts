@@ -58,28 +58,11 @@ const fmtCurrency = (val: number) => {
   return (Number(val) || 0).toFixed(2).replace(".", ",") + " EUR"
 }
 
-export async function generateStatementPdfBuffer(data: BillingStatementPdfData): Promise<Buffer> {
-  const doc = await PDFDocument.create()
-  const fontNormal = await doc.embedFont(StandardFonts.Helvetica)
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold)
-  
-  let logo: PDFImage | null = null
-  try {
-    const logoPath = path.join(process.cwd(), 'public/Linke-logo.png')
-    if (fs.existsSync(logoPath)) {
-      const logoBytes = fs.readFileSync(logoPath)
-      logo = await doc.embedPng(logoBytes)
-    }
-  } catch (err) {
-    console.warn("Logo not embedded in statement PDF:", err)
-  }
-
-  const statementNum = data.statementNumber || `EXT-${new Date().getFullYear()}/${String(new Date().getMonth()+1).padStart(2,'0')}-${Math.floor(1000 + Math.random() * 9000)}`
+/** Per-shipment lines and totals shared by the PDF and the Excel extrato, so both always show the same values. */
+export function statementLines(data: BillingStatementPdfData) {
   const dateStr = data.dateStr || new Date().toLocaleDateString("pt-PT")
   const shipments = data.shipments || []
-  const totalShipments = shipments.length
   const isPeriodStatement = Boolean(data.periodLabel)
-
   // Breakdown normalization for every shipment
   const items = shipments.map((s, idx) => {
     const sellPrice = Number(s.sell_price || 0)
@@ -164,6 +147,33 @@ export async function generateStatementPdfBuffer(data: BillingStatementPdfData):
   if (!rates.length) rates.push(23)
   const ivaLabel = rates.every(r => r === 0) ? "IVA (isento):" : `IVA (${rates.map(r => r === 0 ? "isento" : `${r}%`).join(" / ")}):`
   const totalWithIva = Math.round((subtotalNet + iva) * 100) / 100
+
+  return { items, totalBase, totalFuel, totalSpecial, subtotalNet, iva, ivaLabel, totalWithIva }
+}
+
+export async function generateStatementPdfBuffer(data: BillingStatementPdfData): Promise<Buffer> {
+  const doc = await PDFDocument.create()
+  const fontNormal = await doc.embedFont(StandardFonts.Helvetica)
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold)
+  
+  let logo: PDFImage | null = null
+  try {
+    const logoPath = path.join(process.cwd(), 'public/Linke-logo.png')
+    if (fs.existsSync(logoPath)) {
+      const logoBytes = fs.readFileSync(logoPath)
+      logo = await doc.embedPng(logoBytes)
+    }
+  } catch (err) {
+    console.warn("Logo not embedded in statement PDF:", err)
+  }
+
+  const statementNum = data.statementNumber || `EXT-${new Date().getFullYear()}/${String(new Date().getMonth()+1).padStart(2,'0')}-${Math.floor(1000 + Math.random() * 9000)}`
+  const dateStr = data.dateStr || new Date().toLocaleDateString("pt-PT")
+  const shipments = data.shipments || []
+  const totalShipments = shipments.length
+  const isPeriodStatement = Boolean(data.periodLabel)
+
+  const { items, totalBase, totalFuel, totalSpecial, subtotalNet, iva, ivaLabel, totalWithIva } = statementLines(data)
 
   // Page geometry
   const pageWidth = 595.28

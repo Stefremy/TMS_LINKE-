@@ -137,6 +137,23 @@ export default function ContasCorrenteClient({
       </button>
     ) : null
 
+  /** After a manual issue: email the Moloni invoice + extrato to the client's billing email. Never blocks the issue. */
+  const autoSendInvoiceEmail = async (statementNumber: string, client?: Partial<Cliente>) => {
+    const recipient = (client?.billing_email || client?.email || "").trim()
+    if (!recipient.includes("@")) {
+      notify.warning("Fatura emitida, mas o cliente não tem email. Use \"Enviar Fatura por Email\".")
+      return
+    }
+    try {
+      const { sendStatementInvoiceEmailAction } = await import("@/app/actions/moloni")
+      const res = await sendStatementInvoiceEmailAction({ statementIdOrNumber: statementNumber, recipientEmail: recipient, includeMoloniPdf: true, includeStatementPdf: true })
+      if (res.success) notify.success(`Fatura enviada por email para ${recipient}.`)
+      else notify.error(`Fatura emitida, mas o email falhou: ${res.error || "erro desconhecido"}. Use \"Enviar Fatura por Email\".`)
+    } catch {
+      notify.error("Fatura emitida, mas não foi possível confirmar o envio do email. Verifique antes de reenviar.")
+    }
+  }
+
   const handleSendInvoiceEmail = async () => {
     if (!emailModalStmt || invoiceEmailInFlight.current) return
     if (!emailRecipient || !emailRecipient.includes("@")) {
@@ -254,7 +271,16 @@ export default function ContasCorrenteClient({
           }
         }
         notify.success("Recibo emitido com sucesso! A conta foi liquidada e está disponível no arquivo da loja.")
-        window.location.reload()
+        // Email the receipt automatically; a failed email never undoes the receipt.
+        try {
+          const { sendStatementReceiptEmailAction } = await import("@/app/actions/moloni")
+          const mail = await sendStatementReceiptEmailAction(stmt.statement_number || stmt.id)
+          if (mail.success) notify.success(`Recibo enviado por email para ${mail.recipient}.`)
+          else notify.error(`Recibo emitido, mas o email falhou: ${mail.error}`)
+        } catch {
+          notify.error("Recibo emitido, mas não foi possível confirmar o envio do email.")
+        }
+        setTimeout(() => window.location.reload(), 2500)
       } else {
         notify.error(`Erro ao emitir recibo: ${res.error}`)
       }
@@ -554,6 +580,7 @@ export default function ContasCorrenteClient({
                                 })
                                 setExpandedClient(client.id)
                                 router.refresh()
+                                void autoSendInvoiceEmail(stmtNum, client)
                               } catch {
                                 notify.critical("Não foi possível confirmar o resultado da emissão. Consulte o Moloni antes de repetir para evitar uma fatura duplicada.")
                               } finally {
@@ -948,6 +975,7 @@ export default function ContasCorrenteClient({
                                                   moloniPdf: dlUrl
                                                 })
                                                 router.refresh()
+                                                void autoSendInvoiceEmail(stmt.statement_number || stmt.id, stmtClient)
                                               } else {
                                                 notify.error(`Erro: ${res.error || "Não foi possível emitir no Moloni"}`)
                                               }
@@ -1047,6 +1075,14 @@ export default function ContasCorrenteClient({
                                       >
                                         <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--text-tertiary)]" />
                                         Ver Extrato TMS Interno
+                                      </a>
+                                      <a
+                                        href={`/api/statements/${encodeURIComponent(stmt.statement_number || stmt.id)}/pdf?format=xlsx`}
+                                        download={`Extrato_TMS_${(stmt.statement_number || stmt.id).replace(/[\/\\]/g, "_")}.xlsx`}
+                                        className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] transition-colors"
+                                      >
+                                        <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--text-tertiary)]" />
+                                        Extrato TMS (Excel)
                                       </a>
 
                                       {/* Limpeza de testes: sem fatura ou fatura do Moloni de teste. */}
@@ -1151,6 +1187,15 @@ export default function ContasCorrenteClient({
                 >
                   <Download aria-hidden="true" strokeWidth={1.75} className="w-4 h-4" />
                   Descarregar Extrato Detalhado TMS (PDF)
+                </a>
+
+                <a
+                  href={`${issuedStatement.url}?format=xlsx`}
+                  download={`Extrato_${issuedStatement.statementNumber.replace(/[\/\\]/g, "_")}.xlsx`}
+                  className="w-full py-2.5 bg-[var(--surface-muted)] hover:bg-[var(--surface-dim)] text-[var(--text-primary)] font-semibold text-xs border border-[var(--border-subtle)] rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Download aria-hidden="true" strokeWidth={1.75} className="w-4 h-4" />
+                  Descarregar Extrato Detalhado TMS (Excel)
                 </a>
 
                 <button

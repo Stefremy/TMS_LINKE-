@@ -77,7 +77,7 @@ export function invoiceEmailHtml(v:{clientName:string;docTitle:string;statementN
         </table>
       </div>
       <div class="note">
-        Os ficheiros PDF da <strong>Fatura Oficial Certificada (AT)</strong> e do <strong>Extrato Detalhado</strong> encontram-se anexados a esta mensagem.
+        Em anexo: a <strong>Fatura Oficial Certificada (AT)</strong> em PDF e o <strong>Extrato Detalhado</strong> em PDF e Excel.
       </div>
     </div>
     <div class="footer">
@@ -90,3 +90,5 @@ export function invoiceEmailHtml(v:{clientName:string;docTitle:string;statementN
 ` }
 
 export function periodStatementHtml(v:{isTest:boolean;client_name:string;label:string;shipments_count:number;amount:string;statement_number:string}) { return `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#17251e;padding:24px"><h2 style="color:#128a47">${v.isTest ? 'Teste de ' : ''}Extrato de Envios</h2>${v.isTest ? '<p><strong>Dados fictícios para testar a entrega. Não representa uma cobrança.</strong></p>' : ''}<p>Olá ${escape(v.client_name)},</p><p>Segue em anexo o extrato dos envios do período <strong>${escape(v.label)}</strong>.</p><p>${v.shipments_count} envio(s) · Valor líquido dos envios (s/ IVA): <strong>${escape(v.amount)}</strong></p><p>Referência: ${escape(v.statement_number)}</p><p style="font-size:12px;color:#68756d">Este é um extrato interno de movimentos. Não substitui uma fatura.</p><p>Equipa Linke</p></div>` }
+
+export function receiptEmailHtml(v:{clientName:string;invoiceNumber:string;statementNumber:string}) { return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:32px;color:#1e293b"><p style="font-size:24px;font-weight:700;color:#15803d">Linke</p><h1 style="font-size:22px">Recibo de pagamento</h1><p>Olá, ${escape(v.clientName)}.</p><p>Confirmamos a receção do pagamento da fatura <strong>${escape(v.invoiceNumber)}</strong> (extrato ${escape(v.statementNumber)}). Obrigado.</p><p>Em anexo segue o <strong>Recibo Oficial Certificado (AT)</strong> em PDF.</p><p style="font-size:12px;color:#64748b">Linke Distribuição & Logística • Suporte: geral@linke.pt<br/>Este é um email automático de faturação.</p></div>` }

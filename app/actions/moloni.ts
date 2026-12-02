@@ -1339,6 +1339,56 @@ export async function emitInvoiceAction(clientId: string, shipmentIds: string[],
 /**
  * Envia ou Reenvia a Fatura e o Extrato por Email ao Cliente com anexos PDF
  */
+/** Emails the Moloni receipt (recibo) of a paid extrato to the client's billing email. */
+export async function sendStatementReceiptEmailAction(statementIdOrNumber: string) {
+  const ctx = await requireEmployee("Faturação & Contas Correntes")
+  try {
+    const supabase = createAdminClient()
+    const { data: logs, error } = await supabase.from("audit_log").select("id, details")
+      .eq("tenant_id", ctx.tenant_id).eq("action", "billing_statement")
+    if (error) throw new Error("Extrato não encontrado.")
+    const match = (logs || []).find((l) => l.id === statementIdOrNumber || l.details?.id === statementIdOrNumber || l.details?.statement_number === statementIdOrNumber)
+    const stmt = match?.details
+    if (!stmt) throw new Error("Extrato não encontrado.")
+    const receiptId = Number(stmt.moloni_receipt_id)
+    if (!(receiptId > 0)) throw new Error("Recibo ainda não emitido.")
+
+    const client = (await getClientesAction()).find((c) => c.id === stmt.client_id)
+    const targetEmail = (client?.billing_email || client?.email || "").trim()
+    if (!targetEmail.includes("@")) throw new Error("O cliente não tem email configurado.")
+
+    // Receipt is issued by the same Moloni company as its invoice; always ask for a fresh link.
+    const issuer = await getMoloniClientForDocument(supabase, ctx.tenant_id, stmt)
+    let pdfUrl: string | null = issuer ? await issuer.moloni.getDocumentPDFLink(receiptId).catch(() => null) : null
+    pdfUrl = pdfUrl || stmt.moloni_receipt_pdf || null
+    if (pdfUrl?.includes("/downloads/?h=")) pdfUrl = pdfUrl.replace("/downloads/?h=", "/downloads/index.php?action=getDownload&h=") + `&d=${receiptId}&e=&i=1`
+    if (!pdfUrl) throw new Error("PDF do recibo indisponível no Moloni.")
+    const res = await fetch(pdfUrl, { cache: "no-store", signal: AbortSignal.timeout(30000) })
+    const pdf = res.ok ? Buffer.from(await res.arrayBuffer()) : null
+    if (!pdf || !pdf.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new Error("O Moloni não devolveu o PDF do recibo.")
+
+    const clientName = client?.legal_name || client?.short_name || stmt.client_name || "Estimado Cliente"
+    const invoiceNumber = String(stmt.moloni_document_number || stmt.statement_number)
+    const { receiptEmailHtml } = await import("@/lib/email/code-templates")
+    const { sendEmail } = await import("@/lib/email/resend")
+    const sent = await sendEmail({
+      to: targetEmail,
+      subject: `Linke | Recibo da fatura ${invoiceNumber}`,
+      html: receiptEmailHtml({ clientName, invoiceNumber, statementNumber: stmt.statement_number }),
+      attachments: [{ filename: `Recibo_${invoiceNumber.replace(/[\/\\\s]/g, "_")}.pdf`, content: pdf }],
+    })
+    if (!sent.success) throw new Error(`Falha no envio de email: ${JSON.stringify(sent.error)}`)
+
+    await supabase.from("audit_log").insert({
+      tenant_id: ctx.tenant_id, action: "billing_receipt_email_sent",
+      details: { statement_number: stmt.statement_number, moloni_receipt_id: receiptId, recipient_email: targetEmail, sent_at: new Date().toISOString() },
+    })
+    return { success: true as const, recipient: targetEmail }
+  } catch (err) {
+    return { success: false as const, error: errorMessage(err) || "Erro ao enviar o recibo por email." }
+  }
+}
+
 export async function sendStatementInvoiceEmailAction(params: {
   statementIdOrNumber: string
   recipientEmail?: string
@@ -1481,6 +1531,11 @@ export async function sendStatementInvoiceEmailAction(params: {
             content: stmtBuf,
           })
         }
+        const { generateStatementExcelBuffer } = await import("@/lib/services/billing/statement-excel")
+        attachments.push({
+          filename: `Extrato_TMS_${stmt.statement_number.replace(/[\/\\]/g, "_")}.xlsx`,
+          content: generateStatementExcelBuffer(pdfData),
+        })
       } catch (pdfErr) {
         console.warn("Could not generate statement PDF attachment:", pdfErr)
       }
