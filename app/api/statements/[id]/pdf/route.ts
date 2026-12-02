@@ -70,7 +70,7 @@ export async function GET(
     // ?format=xlsx: the same extrato as an Excel file.
     if (request.nextUrl.searchParams.get("format") === "xlsx") {
       const { generateStatementExcelBuffer } = await import("@/lib/services/billing/statement-excel")
-      return financialPdfResponse(new Uint8Array(generateStatementExcelBuffer(extrato)), {
+      return financialPdfResponse(new Uint8Array(await generateStatementExcelBuffer(extrato)), {
         status: 200,
         headers: {
           "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -90,8 +90,9 @@ export async function GET(
         "Content-Disposition": `${disposition}; filename="Extrato_${safeFilename}.pdf"`,
       },
     })
-  } catch {
-    console.error("Erro ao gerar PDF do extrato")
-    return financialPdfResponse("Erro ao processar PDF", { status: 500 })
+  } catch (error) {
+    console.error("Erro ao gerar extrato:", error)
+    const detail = process.env.NODE_ENV !== "production" && error instanceof Error ? `: ${error.message}` : ""
+    return financialPdfResponse(`Erro ao processar o extrato${detail}`, { status: 500 })
   }
 }

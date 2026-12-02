@@ -176,7 +176,7 @@ export async function statementEmail(statement: PeriodStatement, recipient: stri
     subject: `${isTest ? '[TESTE] ' : ''}Linke | Extrato de envios · ${label}`,
     html: periodStatementHtml({isTest,client_name:statement.client_name,label,shipments_count:statement.shipments_count,amount,statement_number:statement.statement_number}),
     attachments: [{ filename: `${fileBase}.pdf`, content: pdf.toString('base64') },
-      { filename: `${fileBase}.xlsx`, content: generateStatementExcelBuffer(extrato).toString('base64') }],
+      { filename: `${fileBase}.xlsx`, content: (await generateStatementExcelBuffer(extrato)).toString('base64') }],
   }
 }
 

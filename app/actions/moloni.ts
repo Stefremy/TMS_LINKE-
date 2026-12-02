@@ -1534,7 +1534,7 @@ export async function sendStatementInvoiceEmailAction(params: {
         const { generateStatementExcelBuffer } = await import("@/lib/services/billing/statement-excel")
         attachments.push({
           filename: `Extrato_TMS_${stmt.statement_number.replace(/[\/\\]/g, "_")}.xlsx`,
-          content: generateStatementExcelBuffer(pdfData),
+          content: await generateStatementExcelBuffer(pdfData),
         })
       } catch (pdfErr) {
         console.warn("Could not generate statement PDF attachment:", pdfErr)
