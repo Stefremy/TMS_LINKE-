@@ -24,6 +24,15 @@ import { addCalendarDays } from '@/lib/billing/recurring-periods'
 import { MoloniConnectModal } from "./MoloniConnectModal"
 import { useIssueInvoiceDialog } from "./IssueInvoiceDialog"
 
+/** "Fatura-recibo" (FR, issued already paid) vs "Fatura" (FT, needs a separate recibo). Older records only have the number prefix. */
+function DocumentKindBadge({ stmt }: { stmt: { document_type?: string; moloni_document_number?: string | number | null } }) {
+  const isFR = stmt.document_type === "FR" || /^\s*FR\b/i.test(String(stmt.moloni_document_number ?? ""))
+  return <span className={`font-sans rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${isFR
+    ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-slate-50 text-slate-700 border-slate-200"}`}>
+    {isFR ? "Fatura-recibo" : "Fatura"}
+  </span>
+}
+
 export default function ContasCorrenteClient({ 
   clients, 
   shipments, 
@@ -746,6 +755,7 @@ export default function ContasCorrenteClient({
                                 {formatFTNumber(stmt.moloni_document_number) && (
                                   <p className="text-xs font-medium text-[var(--text-secondary)] font-mono mt-1 flex items-center gap-1.5">
                                     <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 shrink-0" />
+                                    <DocumentKindBadge stmt={stmt} />
                                     {formatFTNumber(stmt.moloni_document_number)}
                                   </p>
                                 )}
@@ -908,6 +918,7 @@ export default function ContasCorrenteClient({
                                 {formatFTNumber(stmt.moloni_document_number) && (
                                   <p className="text-xs font-medium text-[var(--text-secondary)] font-mono mt-1 flex items-center gap-1.5">
                                     <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 shrink-0" />
+                                    <DocumentKindBadge stmt={stmt} />
                                     {formatFTNumber(stmt.moloni_document_number)}
                                   </p>
                                 )}
