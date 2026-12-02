@@ -506,7 +506,7 @@ export default function ContasCorrenteClient({
                             clientName={client.legal_name || client.short_name}
                             disabled={activeCount === 0 || isIssuingInvoice}
                             onIssue={async () => {
-                              const paymentDays = await askIssue({
+                              const issue = await askIssue({
                                 clientName: client.legal_name || client.short_name,
                                 paymentDays: clientPaymentDays(client),
                                 details: [
@@ -515,7 +515,7 @@ export default function ContasCorrenteClient({
                                   { label: "Modo", value: groupInvoicesByService ? "Agrupada por serviço" : "Detalhada (1 linha por envio)" },
                                 ],
                               })
-                              if (paymentDays === null) return
+                              if (issue === null) return
                               
                               if (invoiceInFlight.current) return
                               invoiceInFlight.current = true
@@ -523,7 +523,7 @@ export default function ContasCorrenteClient({
                               try {
                                 const activeShipments = shipments.filter(s => !excludedShipmentIds.has(s.id))
                                 const { emitInvoiceAction } = await import("@/app/actions/moloni")
-                                const res = await emitInvoiceAction(client.id, activeShipments.map(s => s.id), false, groupInvoicesByService, false, { paymentDays })
+                                const res = await emitInvoiceAction(client.id, activeShipments.map(s => s.id), false, groupInvoicesByService, false, issue)
                                 if (!res?.success || !res.statementNumber || !res.moloniDocumentId) {
                                   notify.error(`Erro ao emitir fatura: ${res?.error || "O Moloni não confirmou a emissão."}`)
                                   return
@@ -916,7 +916,7 @@ export default function ContasCorrenteClient({
                                                 return
                                               }
                                               const stmtClient = clients.find(c => c.id === stmt.client_id)
-                                              const paymentDays = await askIssue({
+                                              const issue = await askIssue({
                                                 clientName: stmtClient?.legal_name || stmtClient?.short_name || stmt.client_name || "Cliente",
                                                 paymentDays: clientPaymentDays(stmtClient),
                                                 details: [
@@ -925,10 +925,10 @@ export default function ContasCorrenteClient({
                                                   { label: "Modo", value: groupInvoicesByService ? "Agrupada por serviço" : "Detalhada (1 linha por envio)" },
                                                 ],
                                               })
-                                              if (paymentDays === null) return
+                                              if (issue === null) return
 
                                               const { emitMoloniInvoiceForStatementAction } = await import("@/app/actions/moloni")
-                                              const res = await emitMoloniInvoiceForStatementAction(stmt.statement_number || stmt.id, groupInvoicesByService, false, { paymentDays })
+                                              const res = await emitMoloniInvoiceForStatementAction(stmt.statement_number || stmt.id, groupInvoicesByService, false, issue)
                                               if (res.success) {
                                                 const dlUrl = `/api/statements/${encodeURIComponent(stmt.statement_number || stmt.id)}/moloni-pdf`
                                                 try {

@@ -2,7 +2,8 @@
 
 import { useCallback, useRef, useState } from "react"
 import { FileText, X } from "lucide-react"
-import { addCalendarDays, lisbonDate } from "@/lib/billing/recurring-periods"
+import { addCalendarDays, isDateKey, lisbonDate } from "@/lib/billing/recurring-periods"
+import type { InvoiceIssueOptions } from "@/app/actions/moloni"
 
 export type IssueInvoiceRequest = {
   clientName: string
@@ -14,35 +15,40 @@ export type IssueInvoiceRequest = {
 const QUICK_DAYS = [0, 3, 15, 30, 60]
 const dateLabel = (date: string) => date.split("-").reverse().join("/")
 
-/** Promise-based confirmation: `await ask(request)` resolves to the chosen days, or null when cancelled. */
+/** Promise-based confirmation: `await ask(request)` resolves to the chosen days and issue date, or null when cancelled. */
 export function useIssueInvoiceDialog() {
   const [request, setRequest] = useState<IssueInvoiceRequest | null>(null)
   const [days, setDays] = useState("")
-  const resolver = useRef<((days: number | null) => void) | null>(null)
+  const [issueDate, setIssueDate] = useState("")
+  const resolver = useRef<((value: Required<InvoiceIssueOptions> | null) => void) | null>(null)
 
-  const ask = useCallback((next: IssueInvoiceRequest) => new Promise<number | null>(resolve => {
+  const ask = useCallback((next: IssueInvoiceRequest) => new Promise<Required<InvoiceIssueOptions> | null>(resolve => {
     resolver.current?.(null)
     resolver.current = resolve
     setDays(String(next.paymentDays))
+    setIssueDate(lisbonDate())
     setRequest(next)
   }), [])
 
-  const close = (value: number | null) => {
+  const close = (value: Required<InvoiceIssueOptions> | null) => {
     resolver.current?.(value)
     resolver.current = null
     setRequest(null)
   }
 
   const parsed = Number(days)
-  const valid = days.trim() !== "" && Number.isInteger(parsed) && parsed >= 0 && parsed <= 365
+  const daysValid = days.trim() !== "" && Number.isInteger(parsed) && parsed >= 0 && parsed <= 365
   const today = lisbonDate()
-  const changed = request !== null && valid && parsed !== request.paymentDays
+  // Moloni rejects future dates and dates before the series' last document; only the first is checked here.
+  const dateValid = isDateKey(issueDate) && issueDate <= today
+  const valid = daysValid && dateValid
+  const changed = request !== null && daysValid && parsed !== request.paymentDays
 
   const dialog = request && (
     <div className="tms-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.45)", backdropFilter: "blur(4px)" }}
       onKeyDown={e => { if (e.key === "Escape") close(null) }}>
       <form role="dialog" aria-modal="true" aria-labelledby="issue-invoice-title"
-        onSubmit={e => { e.preventDefault(); if (valid) close(parsed) }}
+        onSubmit={e => { e.preventDefault(); if (valid) close({ paymentDays: parsed, issueDate }) }}
         className="tms-modal-scroll w-full max-w-md rounded-2xl bg-[var(--surface-bg)] border border-[var(--border-subtle)]" style={{ boxShadow: "var(--shadow-layer)" }}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 min-w-0">
@@ -68,14 +74,26 @@ export function useIssueInvoiceDialog() {
           </dl>
 
           <div>
+            <label htmlFor="issue-invoice-date" className="block text-xs font-semibold mb-1.5 text-[var(--text-primary)]">Data de emissão</label>
+            <input id="issue-invoice-date" type="date" max={today} required
+              value={issueDate} onChange={e => setIssueDate(e.target.value)} aria-invalid={!dateValid} aria-describedby="issue-invoice-date-hint"
+              className="rounded-xl px-3 py-2.5 text-sm font-semibold tabular-nums outline-none bg-[var(--surface-muted)] border border-[var(--border-strong)] text-[var(--text-primary)]" />
+            <p id="issue-invoice-date-hint" className="text-[11px] mt-1.5 text-[var(--text-secondary)]">
+              {dateValid
+                ? issueDate === today ? "Hoje" : <>Data anterior a hoje · não pode ser anterior à última fatura da série</>
+                : <span className="text-[var(--status-warning)]">Indique uma data até hoje.</span>}
+            </p>
+          </div>
+
+          <div>
             <label htmlFor="issue-invoice-days" className="block text-xs font-semibold mb-1.5 text-[var(--text-primary)]">Prazo para pagar (dias)</label>
             <div className="flex items-center gap-2">
               <input id="issue-invoice-days" type="number" inputMode="numeric" min={0} max={365} step={1} autoFocus
-                value={days} onChange={e => setDays(e.target.value)} aria-invalid={!valid} aria-describedby="issue-invoice-due"
+                value={days} onChange={e => setDays(e.target.value)} aria-invalid={!daysValid} aria-describedby="issue-invoice-due"
                 className="w-24 rounded-xl px-3 py-2.5 text-sm font-semibold tabular-nums outline-none bg-[var(--surface-muted)] border border-[var(--border-strong)] text-[var(--text-primary)]" />
               <div className="flex flex-wrap gap-1">
-                {QUICK_DAYS.map(d => <button key={d} type="button" onClick={() => setDays(String(d))} aria-pressed={valid && parsed === d}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${valid && parsed === d
+                {QUICK_DAYS.map(d => <button key={d} type="button" onClick={() => setDays(String(d))} aria-pressed={daysValid && parsed === d}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${daysValid && parsed === d
                     ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[rgba(18,138,71,0.25)]"
                     : "text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--surface-muted)]"}`}>
                   {d === 0 ? "Pronto" : `${d}d`}
@@ -83,8 +101,8 @@ export function useIssueInvoiceDialog() {
               </div>
             </div>
             <p id="issue-invoice-due" className="text-[11px] mt-1.5 text-[var(--text-secondary)]">
-              {valid
-                ? <>Vence a <strong className="text-[var(--text-primary)]">{dateLabel(addCalendarDays(today, parsed))}</strong>
+              {daysValid
+                ? <>Vence a <strong className="text-[var(--text-primary)]">{dateLabel(addCalendarDays(dateValid ? issueDate : today, parsed))}</strong>
                   {changed ? <> · ficha do cliente: {request.paymentDays} dias (não é alterada)</> : <> · prazo da ficha do cliente</>}</>
                 : <span className="text-[var(--status-warning)]">Indique um número inteiro de 0 a 365 dias.</span>}
             </p>

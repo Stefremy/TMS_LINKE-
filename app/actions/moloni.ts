@@ -64,7 +64,14 @@ async function releaseClaimOnRejection<T>(emissionId: string | null, insert: () 
  * Criação da Fatura no Moloni e registo do Extrato Detalhado no TMS.
  */
 /** Opções escolhidas por quem emite; o prazo por omissão vem da ficha do cliente. */
-export type InvoiceIssueOptions = { paymentDays?: number }
+export type InvoiceIssueOptions = { paymentDays?: number; issueDate?: string }
+/** Data de emissão escolhida (YYYY-MM-DD, até hoje); sem escolha, hoje. A ordem da série é validada pelo Moloni. */
+function invoiceIssueDate(options: InvoiceIssueOptions) {
+  const today = lisbonDate()
+  if (!options.issueDate) return today
+  if (!isDateKey(options.issueDate) || options.issueDate > today) throw new Error("Data de emissão inválida: indique uma data até hoje.")
+  return options.issueDate
+}
 const DEFAULT_PAYMENT_DAYS = 30
 function invoicePaymentDays(options: InvoiceIssueOptions, clientDays: unknown, configDays: unknown) {
   if (options.paymentDays !== undefined) return paymentDueDays(options.paymentDays, 0)
@@ -176,7 +183,7 @@ export async function internalEmitInvoice(client: Partial<Cliente> & Pick<Client
            throw new Error("Todos os envios selecionados têm valor nulo (0€).")
         }
 
-        const dateNow = lisbonDate()
+        const dateNow = invoiceIssueDate(options)
         const paymentDays = invoicePaymentDays(options, client.payment_due_days, billingConfig.defaultPaymentDays)
         const expirationDate = addCalendarDays(dateNow, paymentDays)
         invoiceDate = dateNow
@@ -614,7 +621,7 @@ export async function emitMoloniInvoiceForStatementAction(statementIdOrNumber: s
       })
     }
 
-    const dateNow = lisbonDate()
+    const dateNow = invoiceIssueDate(options)
     const paymentDays = invoicePaymentDays(options, client.payment_due_days, billingConfig.defaultPaymentDays)
     const expirationDate = addCalendarDays(dateNow, paymentDays)
 
