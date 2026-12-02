@@ -16,6 +16,8 @@ export interface BillingConfig {
   defaultVatRate: number
   defaultPaymentDays: number
   defaultDocumentSetId?: number | null
+  /** IBAN printed on every invoice (Moloni notes). Empty = not shown. */
+  invoiceIban: string
 }
 
 export const DEFAULT_BILLING_CONFIG: BillingConfig = {
@@ -31,4 +33,5 @@ export const DEFAULT_BILLING_CONFIG: BillingConfig = {
   defaultVatRate: 23,
   defaultPaymentDays: 30,
   defaultDocumentSetId: null,
+  invoiceIban: "",
 }

@@ -553,6 +553,21 @@ export function BillingConfigClient({ initialConfig, moloniDetails, automationSe
                   </select>
                 </div>
 
+                <div>
+                  <label htmlFor="billing-invoice-iban" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    IBAN na Fatura
+                  </label>
+                  <input
+                    id="billing-invoice-iban"
+                    type="text"
+                    value={config.invoiceIban || ""}
+                    onChange={(e) => updateConfig({ invoiceIban: e.target.value })}
+                    placeholder="PT50 0000 0000 0000 0000 0000 0"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded text-slate-900 shadow-2xs"
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">Aparece nas observações de todas as faturas novas.</p>
+                </div>
+
                 {moloniDetails?.documentSets && moloniDetails.documentSets.length > 0 && (
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">

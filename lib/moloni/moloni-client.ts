@@ -16,6 +16,8 @@ export class MoloniRejectedError extends Error {
   }
 }
 
+const INVOICE_INSERTS = new Set(["invoices/insert", "invoiceReceipts/insert", "proFormaInvoices/insert", "estimates/insert"]);
+
 export class MoloniClient {
   private companyId: string;
   private tenantId?: string;
@@ -197,6 +199,21 @@ export class MoloniClient {
   /**
    * Realiza um pedido genérico à API do Moloni usando JSON
    */
+  /** Company IBAN (Configuração → Faturação) printed in the notes of every invoice-type document. */
+  private async withIbanNotes(payload: object): Promise<object> {
+    const { createAdminClient } = await import("@/lib/supabase/server");
+    const { getTenantId } = await import("@/lib/auth/context");
+    const tenantId = this.tenantId || await getTenantId();
+    const { data } = await createAdminClient().from("audit_log").select("details")
+      .eq("tenant_id", tenantId).eq("action", "moloni_billing_settings")
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const iban = String(data?.details?.invoiceIban || "").trim();
+    if (!iban) return payload;
+    const current = String((payload as { notes?: unknown }).notes || "").trim();
+    const line = `IBAN: ${iban}`;
+    return current.includes(iban) ? payload : { ...payload, notes: current ? `${current}\n${line}` : line };
+  }
+
   public async request(endpoint: string, payload: object = {}) {
     let token: string;
     try {
@@ -206,6 +223,7 @@ export class MoloniClient {
       throw new MoloniRejectedError(errorMessage(err) || "Sessão Moloni indisponível.");
     }
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
+    if (INVOICE_INSERTS.has(cleanEndpoint.replace(/\/$/, ''))) payload = await this.withIbanNotes(payload);
     const finalEndpoint = cleanEndpoint.endsWith('/') ? cleanEndpoint : `${cleanEndpoint}/`;
 
     const params = new URLSearchParams();
