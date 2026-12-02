@@ -111,6 +111,7 @@ export default function ContasCorrenteClient({
   const [emailRecipient, setEmailRecipient] = React.useState<string>("")
   const [emailIncludeMoloni, setEmailIncludeMoloni] = React.useState<boolean>(true)
   const [emailIncludeStatement, setEmailIncludeStatement] = React.useState<boolean>(true)
+  const [emailIncludeExcel, setEmailIncludeExcel] = React.useState<boolean>(true)
   const invoiceEmailInFlight = React.useRef(false)
   const [isSendingEmail, setIsSendingEmail] = React.useState<boolean>(false)
   const [emailFeedback, setEmailFeedback] = React.useState<{ type: "success" | "error"; message: string } | null>(null)
@@ -122,6 +123,7 @@ export default function ContasCorrenteClient({
     setEmailRecipient(client?.billing_email || client?.email || "")
     setEmailIncludeMoloni(Boolean(stmt.moloni_document_pdf || stmt.moloni_document_id))
     setEmailIncludeStatement(true)
+    setEmailIncludeExcel(true)
     setEmailFeedback(null)
   }
 
@@ -172,6 +174,7 @@ export default function ContasCorrenteClient({
         recipientEmail: emailRecipient,
         includeMoloniPdf: emailIncludeMoloni,
         includeStatementPdf: emailIncludeStatement,
+        includeStatementExcel: emailIncludeExcel,
       })
 
       if (res.success) {
@@ -1457,6 +1460,21 @@ export default function ContasCorrenteClient({
                     <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--text-tertiary)]" />
                     <span className="text-xs font-medium text-[var(--text-primary)]">
                       Extrato Detalhado Linke TMS (PDF)
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={emailIncludeExcel}
+                    onChange={e => setEmailIncludeExcel(e.target.checked)}
+                    className="w-4 h-4 rounded text-[var(--accent)] accent-[var(--accent)] cursor-pointer"
+                  />
+                  <div className="flex items-center gap-2">
+                    <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--text-tertiary)]" />
+                    <span className="text-xs font-medium text-[var(--text-primary)]">
+                      Extrato Detalhado Linke TMS (Excel)
                     </span>
                   </div>
                 </label>

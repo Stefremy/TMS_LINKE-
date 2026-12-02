@@ -15,11 +15,12 @@ export type IssueInvoiceRequest = {
 const QUICK_DAYS = [0, 3, 15, 30, 60]
 const dateLabel = (date: string) => date.split("-").reverse().join("/")
 
-/** Promise-based confirmation: `await ask(request)` resolves to the chosen days and issue date, or null when cancelled. */
+/** Promise-based confirmation: `await ask(request)` resolves to the chosen document (FT or FR), days and issue date, or null when cancelled. */
 export function useIssueInvoiceDialog() {
   const [request, setRequest] = useState<IssueInvoiceRequest | null>(null)
   const [days, setDays] = useState("")
   const [issueDate, setIssueDate] = useState("")
+  const [confirmFR, setConfirmFR] = useState(false)
   const resolver = useRef<((value: Required<InvoiceIssueOptions> | null) => void) | null>(null)
 
   const ask = useCallback((next: IssueInvoiceRequest) => new Promise<Required<InvoiceIssueOptions> | null>(resolve => {
@@ -27,6 +28,7 @@ export function useIssueInvoiceDialog() {
     resolver.current = resolve
     setDays(String(next.paymentDays))
     setIssueDate(lisbonDate())
+    setConfirmFR(false)
     setRequest(next)
   }), [])
 
@@ -48,8 +50,8 @@ export function useIssueInvoiceDialog() {
     <div className="tms-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.45)", backdropFilter: "blur(4px)" }}
       onKeyDown={e => { if (e.key === "Escape") close(null) }}>
       <form role="dialog" aria-modal="true" aria-labelledby="issue-invoice-title"
-        onSubmit={e => { e.preventDefault(); if (valid) close({ paymentDays: parsed, issueDate }) }}
-        className="tms-modal-scroll w-full max-w-md rounded-2xl bg-[var(--surface-bg)] border border-[var(--border-subtle)]" style={{ boxShadow: "var(--shadow-layer)" }}>
+        onSubmit={e => { e.preventDefault(); if (valid && !confirmFR) close({ paymentDays: parsed, issueDate, documentType: "FT" }) }}
+        className="tms-modal-scroll w-full max-w-lg rounded-2xl bg-[var(--surface-bg)] border border-[var(--border-subtle)]" style={{ boxShadow: "var(--shadow-layer)" }}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-9 h-9 rounded-lg bg-[var(--surface-muted)] border border-[var(--border-subtle)] text-[var(--text-secondary)] flex items-center justify-center shrink-0">
@@ -109,10 +111,27 @@ export function useIssueInvoiceDialog() {
           </div>
         </div>
 
+        {confirmFR ? (
+          <div role="alertdialog" aria-labelledby="issue-fr-confirm" className="px-6 pb-5 pt-4 border-t border-[var(--border-subtle)] space-y-3">
+            <p id="issue-fr-confirm" className="text-sm text-[var(--text-primary)]">
+              <strong>Tem a certeza que quer emitir uma Fatura-Recibo?</strong><br />
+              <span className="text-xs text-[var(--text-secondary)]">A transação fica marcada como <strong>liquidada</strong> (paga) e não precisa de recibo. Esta ação não pode ser desfeita.</span>
+            </p>
+            <div className="flex items-center gap-3">
+              <button type="button" autoFocus onClick={() => setConfirmFR(false)} className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-[var(--surface-muted)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">Não</button>
+              <button type="button" onClick={() => close({ paymentDays: 0, issueDate, documentType: "FR" })} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white">Sim, emitir Fatura-Recibo</button>
+            </div>
+          </div>
+        ) : (
         <div className="flex items-center gap-3 px-6 pb-5 pt-4 border-t border-[var(--border-subtle)]">
-          <button type="button" onClick={() => close(null)} className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-[var(--surface-muted)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">Cancelar</button>
+          <button type="button" onClick={() => close(null)} className="px-4 py-2.5 rounded-xl text-sm font-medium bg-[var(--surface-muted)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">Cancelar</button>
+          {/* Fatura-Recibo is paid on issue: the payment term does not apply. */}
+          <button type="button" disabled={!dateValid} onClick={() => setConfirmFR(true)}
+            title="Fatura já paga: emite a fatura e o recibo num só documento (FR)"
+            className="flex-1 py-2.5 rounded-xl text-sm font-semibold border border-[var(--accent)] text-[var(--accent)] bg-[var(--surface-bg)] hover:bg-[var(--accent-soft)] disabled:opacity-40">Emitir Fatura-Recibo</button>
           <button type="submit" disabled={!valid} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white disabled:opacity-40">Emitir Fatura</button>
         </div>
+        )}
       </form>
     </div>
   )

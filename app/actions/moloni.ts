@@ -64,7 +64,8 @@ async function releaseClaimOnRejection<T>(emissionId: string | null, insert: () 
  * Criação da Fatura no Moloni e registo do Extrato Detalhado no TMS.
  */
 /** Opções escolhidas por quem emite; o prazo por omissão vem da ficha do cliente. */
-export type InvoiceIssueOptions = { paymentDays?: number; issueDate?: string }
+/** documentType "FR" = Fatura-Recibo: issued already paid (no separate recibo). */
+export type InvoiceIssueOptions = { paymentDays?: number; issueDate?: string; documentType?: "FT" | "FR" }
 /** Data de emissão escolhida (YYYY-MM-DD, até hoje); sem escolha, hoje. A ordem da série é validada pelo Moloni. */
 function invoiceIssueDate(options: InvoiceIssueOptions) {
   const today = lisbonDate()
@@ -187,7 +188,7 @@ export async function internalEmitInvoice(client: Partial<Cliente> & Pick<Client
         const paymentDays = invoicePaymentDays(options, client.payment_due_days, billingConfig.defaultPaymentDays)
         const expirationDate = addCalendarDays(dateNow, paymentDays)
         invoiceDate = dateNow
-        invoiceDueDate = expirationDate
+        invoiceDueDate = options.documentType === "FR" ? dateNow : expirationDate
 
         const emissionId = isProForma ? null : await claimManualInvoiceShipments(client.id, shipments.map((s) => s.id), shipments)
 
@@ -203,7 +204,9 @@ export async function internalEmitInvoice(client: Partial<Cliente> & Pick<Client
             products: validProducts
           })
         } else {
-          invoiceRes = await releaseClaimOnRejection(emissionId, () => moloni.createInvoice({
+          invoiceRes = await releaseClaimOnRejection(emissionId, () => options.documentType === "FR"
+            ? moloni.createInvoiceReceipt({ customerId: moloniCustomerId, date: dateNow, documentSetId, products: validProducts })
+            : moloni.createInvoice({
             customerId: moloniCustomerId,
             date: dateNow,
             expirationDate: expirationDate,
@@ -223,7 +226,7 @@ export async function internalEmitInvoice(client: Partial<Cliente> & Pick<Client
         }
         // Fetch human-readable FT number (e.g. "FT 2025/123")
         if (moloniDocumentId) {
-          try { moloniDocumentNumber = await moloni.getDocumentNumber(moloniDocumentId) } catch {}
+          try { moloniDocumentNumber = invoiceRes.number || await moloni.getDocumentNumber(moloniDocumentId) } catch {}
         }
       } catch (moloniErr) {
         moloniEmissionError = errorMessage(moloniErr) || "Erro desconhecido ao comunicar com Moloni"
@@ -259,6 +262,9 @@ export async function internalEmitInvoice(client: Partial<Cliente> & Pick<Client
         moloni_error: moloniEmissionError,
         invoice_date: moloniDocumentId ? invoiceDate : undefined,
         due_date: moloniDocumentId ? invoiceDueDate : undefined,
+        // Fatura-Recibo: paid on issue; the FR itself is the receipt.
+        ...(options.documentType === "FR" && moloniDocumentId ? { document_type: "FR", status: "paid", moloni_receipt_id: moloniDocumentId,
+          moloni_receipt_pdf: moloniDocumentUrl, paid_at: invoiceDate } : {}),
         is_pro_forma: isProForma,
         total_value: totalValue,
         shipments_count: shipments.length,
@@ -625,6 +631,7 @@ export async function emitMoloniInvoiceForStatementAction(statementIdOrNumber: s
     const paymentDays = invoicePaymentDays(options, client.payment_due_days, billingConfig.defaultPaymentDays)
     const expirationDate = addCalendarDays(dateNow, paymentDays)
 
+    const isFR = !isProForma && options.documentType === "FR"
     const emissionId = isProForma ? null : await claimManualInvoiceShipments(stmt.client_id, stmt.shipment_ids || stmt.shipments?.map((s: ShipmentRecord) => s.id) || [])
 
     // 7. Criar fatura/pro-forma no Moloni
@@ -639,7 +646,9 @@ export async function emitMoloniInvoiceForStatementAction(statementIdOrNumber: s
         products: validProducts
       })
     } else {
-      invoiceRes = await releaseClaimOnRejection(emissionId, () => moloni.createInvoice({
+      invoiceRes = await releaseClaimOnRejection(emissionId, () => options.documentType === "FR"
+        ? moloni.createInvoiceReceipt({ customerId: moloniCustomerId, date: dateNow, documentSetId, products: validProducts })
+        : moloni.createInvoice({
         customerId: moloniCustomerId,
         date: dateNow,
         expirationDate: expirationDate,
@@ -667,7 +676,7 @@ export async function emitMoloniInvoiceForStatementAction(statementIdOrNumber: s
 
     // Fetch human-readable FT number (e.g. "FT 2025/123")
     let moloniDocNumber: string | null = null
-    try { moloniDocNumber = await moloni.getDocumentNumber(moloniDocId) } catch {}
+    try { moloniDocNumber = invoiceRes.number || await moloni.getDocumentNumber(moloniDocId) } catch {}
 
     // 8. Atualizar no audit_log
     const updatedDetails = {
@@ -675,11 +684,12 @@ export async function emitMoloniInvoiceForStatementAction(statementIdOrNumber: s
       moloni_document_id: moloniDocId,
       moloni_document_number: moloniDocNumber || stmt.moloni_document_number || null,
       moloni_document_pdf: moloniDocPdf,
-      moloni_receipt_pdf: isProForma ? stmt.moloni_receipt_pdf : moloniDocPdf, // If Fatura-Recibo, it is the receipt
+      // Only a Fatura-Recibo is its own receipt; a normal FT stays pending until Emitir Recibo.
+      ...(isFR ? { document_type: "FR", status: "paid", moloni_receipt_id: moloniDocId, moloni_receipt_pdf: moloniDocPdf, paid_at: dateNow } : {}),
       is_pro_forma: isProForma,
       moloni_proforma_pdf: stmt.is_pro_forma && !isProForma ? stmt.moloni_document_pdf : (isProForma ? moloniDocPdf : stmt.moloni_proforma_pdf),
       invoice_date: dateNow,
-      due_date: expirationDate,
+      due_date: isFR ? dateNow : expirationDate,
       moloni_invoiced_at: new Date().toISOString(),
       ...moloniDocumentStamp(moloniConfig),
     }
@@ -1394,11 +1404,12 @@ export async function sendStatementInvoiceEmailAction(params: {
   recipientEmail?: string
   includeMoloniPdf?: boolean
   includeStatementPdf?: boolean
+  includeStatementExcel?: boolean
 }) {
   const ctx = await requireEmployee("Faturação & Contas Correntes")
   try {
     const supabase = createAdminClient()
-    const { statementIdOrNumber, recipientEmail, includeMoloniPdf = true, includeStatementPdf = true } = params
+    const { statementIdOrNumber, recipientEmail, includeMoloniPdf = true, includeStatementPdf = true, includeStatementExcel = true } = params
 
     // 1. Procurar extrato em audit_log
     const { data: logs, error } = await supabase
@@ -1479,7 +1490,7 @@ export async function sendStatementInvoiceEmailAction(params: {
     }
 
     // B. Extrato TMS Interno
-    if (includeStatementPdf) {
+    if (includeStatementPdf || includeStatementExcel) {
       try {
         const { generateStatementPdfBuffer } = await import("@/lib/services/billing/statement-pdf")
         
@@ -1524,7 +1535,7 @@ export async function sendStatementInvoiceEmailAction(params: {
           totalValue: Number(stmt.total_value || 0),
           shipments: enrichedShipments
         }
-        const stmtBuf = await generateStatementPdfBuffer(pdfData)
+        const stmtBuf = includeStatementPdf ? await generateStatementPdfBuffer(pdfData) : null
         if (stmtBuf) {
           attachments.push({
             filename: `Extrato_TMS_${stmt.statement_number.replace(/[\/\\]/g, "_")}.pdf`,
@@ -1532,7 +1543,7 @@ export async function sendStatementInvoiceEmailAction(params: {
           })
         }
         const { generateStatementExcelBuffer } = await import("@/lib/services/billing/statement-excel")
-        attachments.push({
+        if (includeStatementExcel) attachments.push({
           filename: `Extrato_TMS_${stmt.statement_number.replace(/[\/\\]/g, "_")}.xlsx`,
           content: await generateStatementExcelBuffer(pdfData),
         })

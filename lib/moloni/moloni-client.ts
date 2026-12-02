@@ -16,7 +16,7 @@ export class MoloniRejectedError extends Error {
   }
 }
 
-const INVOICE_INSERTS = new Set(["invoices/insert", "invoiceReceipts/insert", "proFormaInvoices/insert", "estimates/insert"]);
+const INVOICE_INSERTS = new Set(["invoices/insert", "invoiceReceipts/insert", "invoiceReceipts/update", "proFormaInvoices/insert", "estimates/insert"]);
 
 export class MoloniClient {
   private companyId: string;
@@ -598,13 +598,15 @@ export class MoloniClient {
   }
 
   /**
-   * Cria uma Fatura-Recibo (Já paga)
+   * Cria uma Fatura-Recibo (FR, já paga). Moloni needs a payment equal to the exact document total,
+   * so the FR is first saved as a draft (no fiscal number), its total is read back from Moloni, and
+   * only then is it closed with that payment. Returns the document id and its number ("FR 2026/1").
    */
   async createInvoiceReceipt(data: {
     customerId: number;
     date: string;
-    expirationDate: string;
-    documentSetId: number; 
+    documentSetId: number;
+    paymentMethodId?: number;
     products: Array<{
       productId?: number;
       name: string;
@@ -614,41 +616,56 @@ export class MoloniClient {
       exemptionReason?: string;
       taxes?: Array<{ tax_id: number; value: number }>;
     }>;
-  }) {
-    const formattedProducts = data.products.map((p) => ({
-      product_id: p.productId || 0,
-      name: p.name,
-      summary: p.summary || "",
-      qty: p.qty || 1,
-      price: Number(p.price || 0),
-      discount: 0,
-      exemption_reason: p.exemptionReason || "",
-      taxes: (p.taxes || []).map((t, tIdx) => ({
-        tax_id: t.tax_id,
-        value: Number(t.value !== undefined && t.value !== null ? t.value : 23),
-        order: tIdx + 1,
-        cumulative: 0,
-      })),
-    }));
-
+  }): Promise<{ document_id: number; number: string }> {
     const payload: Record<string, unknown> = {
       date: data.date,
-      expiration_date: data.expirationDate,
+      expiration_date: data.date,
       document_set_id: data.documentSetId,
       customer_id: data.customerId,
-      status: 1, // 1 = Fechado / Certificado AT
-      products: formattedProducts,
+      status: 0, // draft: closed below once the payment is known
+      products: data.products.map((p) => ({
+        product_id: p.productId || 0,
+        name: p.name,
+        summary: p.summary || "",
+        qty: p.qty || 1,
+        price: Number(p.price || 0),
+        discount: 0,
+        exemption_reason: p.exemptionReason || "",
+        taxes: (p.taxes || []).map((t, tIdx) => ({
+          tax_id: t.tax_id,
+          value: Number(t.value !== undefined && t.value !== null ? t.value : 23),
+          order: tIdx + 1,
+          cumulative: 0,
+        })),
+      })),
     };
+    const draft = await this.request("invoiceReceipts/insert", payload);
+    const documentId = Number(draft?.document_id);
+    if (!(documentId > 0)) throw new MoloniRejectedError(`O Moloni não criou a fatura-recibo: ${JSON.stringify(draft)}`);
 
-    let result;
-    try {
-      result = await this.request("invoiceReceipts/insert", payload);
-    } catch (err1) {
-      console.warn("Could not insert status 1 invoice, falling back to status 0:", errorMessage(err1));
-      payload.status = 0;
-      result = await this.request("invoices/insert", payload);
+    const doc = await this.request("documents/getOne", { document_id: documentId });
+    const total = Math.round(Number(doc?.net_value) * 100) / 100;
+    if (!(total > 0)) throw new MoloniRejectedError("Fatura-recibo sem valor a pagar. Ficou em rascunho no Moloni.");
+
+    let paymentMethodId = data.paymentMethodId;
+    if (!paymentMethodId) {
+      const methods = await this.getPaymentMethods();
+      paymentMethodId = (methods.find((m) => /transfer[eê]ncia/i.test(m.name)) || methods[0])?.payment_method_id;
     }
-    return result;
+    if (!paymentMethodId) throw new MoloniRejectedError("Sem métodos de pagamento no Moloni. A fatura-recibo ficou em rascunho.");
+
+    const closed = await this.request("invoiceReceipts/update", {
+      ...payload,
+      document_id: documentId,
+      status: 1, // Fechado / Certificado AT
+      payments: [{ payment_method_id: paymentMethodId, date: data.date, value: total }],
+    });
+    if (Number(closed?.valid) !== 1 && Number(closed?.document_id) !== documentId) {
+      throw new MoloniRejectedError(`O Moloni não fechou a fatura-recibo (ficou em rascunho): ${JSON.stringify(closed)}`);
+    }
+    // The fiscal number only exists once closed.
+    const final = await this.request("documents/getOne", { document_id: documentId }).catch(() => null);
+    return { document_id: documentId, number: final?.number ? `FR ${final.year || data.date.slice(0, 4)}/${final.number}` : "" };
   }
 
   /**
