@@ -5,31 +5,32 @@ const {orderToShipmentParams,shipmentPrefillFromParams,orderObservations,recipie
 
 const order={order_number:'#1042',customer_name:'Ana Silva',customer_company:'Padaria Central',customer_email:'ana@x.pt',customer_phone:'912 345 678',
   shipping_address:'Rua das Flores 10, 2º Esq',shipping_city:'Braga',shipping_postal:'4700-001',shipping_country:'pt',
-  customer_note:'Entregar   depois das 14h',total_weight_kg:2.35,is_cod:true,cod_amount:39.9}
+  customer_note:'Entregar   depois das 14h',total_weight_kg:2.35,is_cod:true,cod_amount:39.9,
+  line_items:[{name:'Casaco Gaby - Preto, M',quantity:1},{name:'Calça  Bellany',quantity:2}]}
 
 test('every imported order field reaches the new shipment form',()=>{
   const prefill=shipmentPrefillFromParams(new URLSearchParams(orderToShipmentParams(order).toString()))
   assert.deepEqual(prefill,{
     recipientName:'Padaria Central (Ana Silva)',recipientAddress:'Rua das Flores 10, 2º Esq',recipientPostal:'4700-001',recipientCity:'Braga',
     recipientCountry:'PT',recipientPhone:'912 345 678',recipientEmail:'ana@x.pt',codValue:39.9,selectedSpecialServices:['cod'],
-    observations:'Encomenda 1042 · Entregar depois das 14h',reference:'1042',weightKg:2.35,
+    observations:'#1042 · 1x Casaco Gaby - Preto, M; 2x Calça Bellany · Entregar depois das 14h',reference:'1042',weightKg:2.35,
   })
 })
 test('the store-order link stays first in the notes, which are kept within the form limit',()=>{
   const long=orderObservations('#7','x'.repeat(900))
-  assert.ok(long.startsWith('Encomenda 7 · '));assert.equal(long.length,500)
+  assert.ok(long.startsWith('#7 · '));assert.equal(long.length,500)
   assert.match(long,/(?:encomenda\s*#?|#)([\w-]+)/i)
 })
 test('paid orders carry no cash on delivery and missing weight keeps the form default',()=>{
-  const prefill=shipmentPrefillFromParams(orderToShipmentParams({...order,is_cod:false,total_weight_kg:undefined,customer_company:'',customer_note:''}))
+  const prefill=shipmentPrefillFromParams(orderToShipmentParams({...order,is_cod:false,total_weight_kg:undefined,customer_company:'',customer_note:'',line_items:[]}))
   assert.equal(prefill.codValue,0);assert.deepEqual(prefill.selectedSpecialServices,[]);assert.equal('weightKg' in prefill,false)
-  assert.equal(prefill.recipientName,'Ana Silva');assert.equal(prefill.observations,'Encomenda 1042')
+  assert.equal(prefill.recipientName,'Ana Silva');assert.equal(prefill.observations,'#1042')
 })
 test('company names are not duplicated and older short links still work',()=>{
   assert.equal(recipientDisplayName('Padaria Central','padaria central'),'Padaria Central')
   assert.equal(recipientDisplayName('Cliente','Loja X'),'Loja X')
   const legacy=shipmentPrefillFromParams(new URLSearchParams('name=Rui&address=Rua 1&city=Porto&postal=4000-001&phone=91&cod=12&ref=%2355'))
-  assert.equal(legacy.recipientName,'Rui');assert.equal(legacy.codValue,12);assert.equal(legacy.reference,'55');assert.equal(legacy.observations,'Encomenda 55')
+  assert.equal(legacy.recipientName,'Rui');assert.equal(legacy.codValue,12);assert.equal(legacy.reference,'55');assert.equal(legacy.observations,'#55')
   assert.equal(shipmentPrefillFromParams(new URLSearchParams('obs=nada')),undefined)
 })
 

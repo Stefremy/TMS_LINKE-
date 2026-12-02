@@ -17,6 +17,7 @@ export type ImportedOrderForShipment = {
   total_weight_kg?: number
   is_cod?: boolean
   cod_amount?: number
+  line_items?: { name: string; quantity: number }[]
 }
 
 export type ShipmentPrefill = {
@@ -46,14 +47,19 @@ export function recipientDisplayName(name: string, company?: string) {
   return value.slice(0, NAME_MAX)
 }
 
+/** "2x Casaco - Preto, M; 1x Calça" — the articles as the store lists them. */
+export function orderItemsSummary(items: { name: string; quantity: number }[] = []) {
+  return items.map(item => `${item.quantity || 1}x ${item.name}`.replace(/\s+/g, " ").trim()).join("; ")
+}
+
 /**
- * "Encomenda <ref>" must stay first: after emission it is how the shipment is matched back to the
- * store order (tracking and automatic completion). The customer's note follows, within the limit.
+ * "#<ref>" must stay first: after emission it is how the shipment is matched back to the
+ * store order (tracking and automatic completion). The articles follow (labels print only ~40
+ * characters, so they come before the customer's note), then the note, within the limit.
  */
-export function orderObservations(orderNumber: string, note?: string) {
-  const head = `Encomenda ${orderReference(orderNumber)}`
-  const extra = (note || "").replace(/\s+/g, " ").trim()
-  return (extra ? `${head} · ${extra}` : head).slice(0, OBSERVATIONS_MAX)
+export function orderObservations(orderNumber: string, note?: string, items?: string) {
+  const parts = [`#${orderReference(orderNumber)}`, items, note].map(part => (part || "").replace(/\s+/g, " ").trim()).filter(Boolean)
+  return parts.join(" · ").slice(0, OBSERVATIONS_MAX)
 }
 
 export function orderToShipmentParams(order: ImportedOrderForShipment): URLSearchParams {
@@ -74,6 +80,7 @@ export function orderToShipmentParams(order: ImportedOrderForShipment): URLSearc
   if (order.is_cod && Number(order.cod_amount) > 0) set("dest_cod", Number(order.cod_amount).toFixed(2))
   if (Number(order.total_weight_kg) > 0) set("dest_weight", Number(order.total_weight_kg))
   set("dest_note", order.customer_note)
+  set("dest_items", orderItemsSummary(order.line_items))
   return params
 }
 
@@ -95,7 +102,7 @@ export function shipmentPrefillFromParams(params: Pick<URLSearchParams, "get">):
     recipientEmail: get("dest_email", "email"),
     codValue: Number.isFinite(cod) && cod > 0 ? cod : 0,
     selectedSpecialServices: Number.isFinite(cod) && cod > 0 ? ["cod"] : [],
-    observations: ref ? orderObservations(ref, note) : (get("obs") || note).slice(0, OBSERVATIONS_MAX),
+    observations: ref ? orderObservations(ref, note, get("dest_items")) : (get("obs") || note).slice(0, OBSERVATIONS_MAX),
     ...(ref ? { reference: orderReference(ref).slice(0, 100) } : {}),
     ...(Number.isFinite(weight) && weight > 0 ? { weightKg: Math.min(weight, 2000) } : {}),
   }

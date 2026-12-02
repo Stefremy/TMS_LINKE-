@@ -503,6 +503,9 @@ export async function testStoreConnectionAction(
   }
 }
 
+// shortcut: stops at 10 pages (1000 WooCommerce / 2500 Shopify open orders); raise it if a store really has more pending.
+const MAX_SYNC_PAGES = 10
+
 /**
  * Sincroniza encomendas da loja conectada
  */
@@ -531,27 +534,35 @@ export async function syncStoreOrdersAction(
       const cs = sanitized.cs
 
       const basicAuth = Buffer.from(`${ck}:${cs}`).toString("base64")
-      const endpoint = `${base}/wp-json/wc/v3/orders?status=processing,pending&per_page=50`
-
-      let res = await storeFetch(endpoint, {
-        headers: {
-          Authorization: `Basic ${basicAuth}`,
-          "User-Agent": "LinkeTMS/2.0",
-        },
-        cache: "no-store",
-      })
-
-      if (res.status === 401 || res.status === 404) {
-        const fallbackUrl = `${base}/wp-json/wc/v3/orders?status=processing,pending&per_page=50&consumer_key=${encodeURIComponent(ck)}&consumer_secret=${encodeURIComponent(cs)}`
-        res = await storeFetch(fallbackUrl, {
-          headers: { "User-Agent": "LinkeTMS/2.0" },
+      // Every pending order, page by page (WooCommerce caps a page at 100); keyed by id in case a new order shifts pages mid-sync.
+      const byId = new Map<string, WooOrderRaw>()
+      for (let page = 1; page <= MAX_SYNC_PAGES; page++) {
+        const query = `status=processing,pending&per_page=100&page=${page}`
+        let res = await storeFetch(`${base}/wp-json/wc/v3/orders?${query}`, {
+          headers: {
+            Authorization: `Basic ${basicAuth}`,
+            "User-Agent": "LinkeTMS/2.0",
+          },
           cache: "no-store",
         })
-      }
 
-      if (!res.ok) {
-        const msg = await res.text().catch(() => "")
-        return { success: false, error: `Erro ao buscar encomendas (HTTP ${res.status}): ${msg.slice(0, 150)}` }
+        if (res.status === 401 || res.status === 404) {
+          const fallbackUrl = `${base}/wp-json/wc/v3/orders?${query}&consumer_key=${encodeURIComponent(ck)}&consumer_secret=${encodeURIComponent(cs)}`
+          res = await storeFetch(fallbackUrl, {
+            headers: { "User-Agent": "LinkeTMS/2.0" },
+            cache: "no-store",
+          })
+        }
+
+        if (!res.ok) {
+          const msg = await res.text().catch(() => "")
+          return { success: false, error: `Erro ao buscar encomendas (HTTP ${res.status}): ${msg.slice(0, 150)}` }
+        }
+
+        const batch: unknown = await res.json()
+        if (!Array.isArray(batch)) break
+        for (const order of batch as WooOrderRaw[]) byId.set(String(order.id), order)
+        if (batch.length < 100) break
       }
 
       interface WooAddress {
@@ -592,9 +603,8 @@ export async function syncStoreOrdersAction(
         meta_data?: Array<{ key?: string; value?: unknown }>
       }
 
-      const wcData: unknown = await res.json()
-      if (Array.isArray(wcData)) {
-        rawOrders = (wcData as WooOrderRaw[]).map((order) => {
+      {
+        rawOrders = [...byId.values()].map((order) => {
           const shipping = order.shipping || {}
           const billing = order.billing || {}
           const name = [shipping.first_name || billing.first_name || "", shipping.last_name || billing.last_name || ""]
@@ -661,17 +671,24 @@ export async function syncStoreOrdersAction(
       const domain = cleanShopifyDomain(store_url)
       const token = credentials.access_token?.trim() || ""
 
-      const endpoint = `https://${domain}/admin/api/2024-01/orders.json?status=open&fulfillment_status=unfulfilled&limit=50`
-      const res = await storeFetch(endpoint, {
-        headers: {
-          "X-Shopify-Access-Token": token,
-          "Content-Type": "application/json",
-        },
-        cache: "no-store",
-      })
+      // Shopify paginates by cursor: follow the Link header's rel="next" until it runs out.
+      const orders: ShopifyOrderRaw[] = []
+      let endpoint: string | undefined = `https://${domain}/admin/api/2024-01/orders.json?status=open&fulfillment_status=unfulfilled&limit=250`
+      for (let page = 1; endpoint && page <= MAX_SYNC_PAGES; page++) {
+        const res = await storeFetch(endpoint, {
+          headers: {
+            "X-Shopify-Access-Token": token,
+            "Content-Type": "application/json",
+          },
+          cache: "no-store",
+        })
 
-      if (!res.ok) {
-        return { success: false, error: `Erro na API da Shopify (HTTP ${res.status})` }
+        if (!res.ok) {
+          return { success: false, error: `Erro na API da Shopify (HTTP ${res.status})` }
+        }
+
+        orders.push(...(((await res.json()) as { orders?: ShopifyOrderRaw[] }).orders || []))
+        endpoint = res.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1]
       }
 
       interface ShopifyPersonAddress {
@@ -716,9 +733,6 @@ export async function syncStoreOrdersAction(
         line_items?: ShopifyLineItemRaw[]
         fulfillments?: Array<{ tracking_number?: string }>
       }
-
-      const shopifyData = (await res.json()) as { orders?: ShopifyOrderRaw[] }
-      const orders = shopifyData.orders || []
 
       rawOrders = orders.map((order) => {
         const shipping = order.shipping_address || order.billing_address || {}

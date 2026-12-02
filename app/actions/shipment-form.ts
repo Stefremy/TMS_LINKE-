@@ -98,7 +98,7 @@ async function submitShipment(input: unknown, clientId: string | undefined, quot
 
   // Auto-fulfill order in connected ecommerce store if reference is provided (awaited so serverless never drops it)
   let ecommerceWarning: string | null = null
-  // Only an explicit "Encomenda <n>" in the notes links the shipment to a store order (imported orders put it first).
+  // Only an explicit "#<n>" or "Encomenda <n>" in the notes links the shipment to a store order (imported orders put it first).
   const orderRef = values.observations?.match(/(?:encomenda\s*#?|#)([\w-]+)/i)?.[1]
   if (result.success && result.guia && orderRef && effectiveClientId) {
     {
