@@ -11,8 +11,9 @@ import * as React from "react"
 import {CreditNoteButton} from "../notas-credito/components/CreditNoteButton"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Trash2, Building, FolderOpen, FileText, ChevronDown, ChevronRight, Euro, Plug, ReceiptText, Loader2, AlertCircle, Download, Calendar, Package, CheckCircle2, X, Mail, Send } from "lucide-react"
+import { Trash2, Building, FolderOpen, FileText, ChevronDown, ChevronRight, Euro, Plug, ReceiptText, Loader2, AlertCircle, Download, Calendar, Package, CheckCircle2, X, Mail, Send, Search } from "lucide-react"
 import { groupInvoiceArchive, isInvoicePaid } from "@/lib/billing/invoice-archive"
+import { PENDING_FILTERS, PENDING_SORTS, viewPendingClients, type PendingFilter, type PendingSort } from "@/lib/billing/pending-clients-view"
 import { InvoiceIssueButton } from "./InvoiceIssueButton"
 import { AnimatedDisclosure } from "./AnimatedDisclosure"
 import { StoreAvatar } from "./StoreAvatar"
@@ -66,6 +67,9 @@ export default function ContasCorrenteClient({
   const [expandedClient, setExpandedClient] = React.useState<string | null>(null)
   const [showHistory, setShowHistory] = React.useState<boolean>(true)
   const [archiveSearch, setArchiveSearch] = React.useState("")
+  const [pendingSearch, setPendingSearch] = React.useState("")
+  const [pendingFilter, setPendingFilter] = React.useState<PendingFilter>("all")
+  const [pendingSort, setPendingSort] = React.useState<PendingSort>("total")
   const [expandedArchiveStores, setExpandedArchiveStores] = React.useState<Set<string>>(new Set())
   const [openActionMenuId, setOpenActionMenuId] = React.useState<string | null>(null)
   const [isMoloniModalOpen, setIsMoloniModalOpen] = React.useState<boolean>(false)
@@ -346,6 +350,9 @@ export default function ContasCorrenteClient({
       .filter(x => x.shipments.length > 0 || x.clientUnpaid.length > 0)
       .sort((a, b) => (b.totalValue + b.unpaidTotal) - (a.totalValue + a.unpaidTotal))
   }, [clients, shipments, periodShipments, periodClientFilter, startDate, endDate, excludedShipmentIds, unpaidStatements])
+  const visibleClients = React.useMemo(() => viewPendingClients(clientDataMap, { search: pendingSearch, filter: pendingFilter, sort: pendingSort }),
+    [clientDataMap, pendingSearch, pendingFilter, pendingSort])
+  const pendingFiltered = pendingSearch.trim() !== "" || pendingFilter !== "all"
 
   return (
     <div className="space-y-6 tms-billing-page">
@@ -443,6 +450,31 @@ export default function ContasCorrenteClient({
       </div>
 
       <div id="billing-pending" className="scroll-mt-20 bg-[var(--surface-bg)] border border-[var(--border-subtle)] shadow-2xs rounded-xl overflow-hidden mb-8">
+        <div className="flex flex-wrap items-center gap-2 px-4 sm:px-6 py-3 border-b border-[var(--border-subtle)]">
+          <label className="relative flex-1 min-w-[200px] max-w-sm">
+            <span className="sr-only">Pesquisar cliente</span>
+            <Search aria-hidden="true" className="w-4 h-4 text-[var(--text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input type="search" value={pendingSearch} onChange={event => setPendingSearch(event.target.value)} placeholder="Pesquisar por nome, NIF ou código…"
+              className="w-full pl-9 pr-3 py-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-bg)] text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent)]" />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">Mostrar
+            <select value={pendingFilter} onChange={event => setPendingFilter(event.target.value as PendingFilter)}
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2 py-1.5 text-xs text-[var(--text-primary)]">
+              {PENDING_FILTERS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">Ordenar por
+            <select value={pendingSort} onChange={event => setPendingSort(event.target.value as PendingSort)}
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2 py-1.5 text-xs text-[var(--text-primary)]">
+              {PENDING_SORTS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+          <span className="ml-auto text-[11px] text-[var(--text-tertiary)] tabular-nums" aria-live="polite">
+            {visibleClients.length === clientDataMap.length ? `${clientDataMap.length} clientes` : `${visibleClients.length} de ${clientDataMap.length} clientes`}
+          </span>
+          {pendingFiltered && <button type="button" onClick={() => { setPendingSearch(""); setPendingFilter("all") }}
+            className="text-[11px] font-semibold text-[var(--accent)] hover:underline">Limpar</button>}
+        </div>
         <div className="bg-[var(--surface-muted)] border-b border-[var(--border-subtle)] px-6 py-3.5 tms-wide-grid grid-cols-12 gap-4 items-center">
           <div className="col-span-5 text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Cliente</div>
           <div className="col-span-3 text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider text-center">Envios (Selecionados)</div>
@@ -451,14 +483,19 @@ export default function ContasCorrenteClient({
         </div>
         
         <div className="divide-y divide-[var(--border-subtle)]">
-          {clientDataMap.length === 0 ? (
+          {clientDataMap.length > 0 && visibleClients.length === 0 ? (
+             <div className="px-6 py-10 text-center">
+               <h3 className="text-sm font-bold text-[var(--text-primary)]">Nenhum cliente corresponde à pesquisa</h3>
+               <button type="button" onClick={() => { setPendingSearch(""); setPendingFilter("all") }} className="mt-2 text-xs font-semibold text-[var(--accent)] hover:underline">Limpar pesquisa e filtro</button>
+             </div>
+          ) : clientDataMap.length === 0 ? (
              <div className="px-6 py-12 text-center">
                <AlertCircle aria-hidden="true" strokeWidth={1.75} className="w-10 h-10 text-[var(--text-tertiary)] mx-auto mb-2.5 opacity-60" />
                <h3 className="text-sm font-bold text-[var(--text-primary)]">Nenhum envio pendente de faturação</h3>
                <p className="text-xs text-[var(--text-tertiary)] mt-1">Todos os envios para este período já foram faturados ou não existem envios.</p>
              </div>
           ) : (
-            clientDataMap.map(({ client, shipments, activeCount, totalValue, clientUnpaid, unpaidTotal }) => {
+            visibleClients.map(({ client, shipments, activeCount, totalValue, clientUnpaid, unpaidTotal }) => {
               const isExpanded = expandedClient === client.id
               return (
                 <div key={client.id} className="flex flex-col transition-colors hover:bg-[var(--surface-muted)]/50">

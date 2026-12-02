@@ -1594,3 +1594,24 @@ export async function sendStatementInvoiceEmailAction(params: {
   }
 }
 
+
+/**
+ * Read-only: each invoice's total with VAT exactly as issued in Moloni (cents), for the billing agenda.
+ * At most one agenda page (10) per call; unknown or unreadable documents come back as null.
+ */
+export async function getInvoiceTotalsWithVatAction(documentIds: string[]): Promise<Record<string, number | null>> {
+  const ctx = await requireEmployee("Faturação & Contas Correntes")
+  const ids = [...new Set(documentIds.filter(id => /^[1-9]\d{0,12}$/.test(id)))].slice(0, 10)
+  if (!ids.length) return {}
+  const supabase = createAdminClient()
+  const { data } = await supabase.from("audit_log").select("details").eq("tenant_id", ctx.tenant_id)
+    .in("action", ["billing_statement", "custom_invoice"]).in("details->>moloni_document_id", ids)
+  const totals: Record<string, number | null> = Object.fromEntries(ids.map(id => [id, null]))
+  await Promise.all(ids.map(async id => {
+    const document = (data || []).map(row => row.details as Record<string, unknown> | null).find(d => String(d?.moloni_document_id) === id)
+    if (!document) return
+    const issuer = await getMoloniClientForDocument(supabase, ctx.tenant_id, document).catch(() => null)
+    totals[id] = issuer ? await issuer.moloni.getDocumentTotalWithVat(Number(id)) : null
+  }))
+  return totals
+}

@@ -7,6 +7,8 @@ export interface BillingPlanningRow {
   id: string; kind: 'invoice' | 'billing'; clientName: string; reference: string
   date: string | null; days: number | null; amountCents: number | null; bucket: PlanningBucket
   pdfUrl?: string | null; note?: string
+  /** Invoice total before VAT and credits; scales Moloni's VAT-inclusive total to what is still owed. */
+  invoiceNetCents?: number | null
 }
 export function calendarDaysUntil(date: string, today: string): number {
   if (billingDay(date) !== date || billingDay(today) !== today) throw new Error('Data de planeamento inválida.')
@@ -27,7 +29,7 @@ export function buildBillingPlanning(statistics: BillingStatisticsData | null, p
     if (amountCents === 0) continue
     const date = billingDay(invoice.dueDate), days = date ? calendarDaysUntil(date, today) : null
     rows.push({ id: `invoice:${invoice.id}`, kind: 'invoice', clientName: invoice.clientName, reference: invoice.reference,
-      date, days, amountCents, pdfUrl: invoice.pdfUrl,
+      date, days, amountCents, pdfUrl: invoice.pdfUrl, invoiceNetCents: invoice.amountCents,
       bucket: days === null ? 'invoice_unknown' : days < 0 ? 'overdue' : days <= horizon ? 'payment_soon' : 'later',
       note: invoice.receiptNeedsReview ? 'Recibo por confirmar' : undefined })
   }
@@ -58,4 +60,11 @@ export function filterBillingPlanning(rows: BillingPlanningRow[], filter: string
       : filter === 'billing' ? ['billing_due','billing_soon'].includes(row.bucket) : row.bucket === filter)
     return matches && (!query || `${row.clientName} ${row.reference}`.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT').includes(query))
   })
+}
+
+/** What is still owed with VAT: Moloni's issued total, reduced in the same proportion as the net amount (credit notes). */
+export function outstandingWithVat(totalWithVatCents: number | null | undefined, outstandingNetCents: number | null, invoiceNetCents: number | null | undefined): number | null {
+  if (totalWithVatCents == null || outstandingNetCents == null) return null
+  if (!invoiceNetCents || outstandingNetCents >= invoiceNetCents) return totalWithVatCents
+  return Math.round(totalWithVatCents * outstandingNetCents / invoiceNetCents)
 }

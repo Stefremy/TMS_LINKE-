@@ -921,6 +921,17 @@ export class MoloniClient {
     }
   }
 
+  /** Total to pay as issued, VAT included (Moloni "net_value"); null when the document can't be read. */
+  async getDocumentTotalWithVat(documentId: number): Promise<number | null> {
+    try {
+      const result = await this.request("documents/getOne", { document_id: documentId });
+      const total = Number(result?.net_value);
+      return Number.isFinite(total) && total >= 0 ? Math.round(total * 100) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Obtém o link PDF de um documento
    */

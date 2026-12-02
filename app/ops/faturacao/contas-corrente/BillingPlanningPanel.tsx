@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CalendarClock, ChevronDown, RefreshCw } from 'lucide-react'
+import { CalendarClock, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 import { AnimatedDisclosure } from './AnimatedDisclosure'
 import type { BillingStatisticsData } from '@/lib/billing/statistics'
 import type { RecurringPreview } from '@/lib/billing/recurring-statements'
 import { lisbonDate } from '@/lib/billing/recurring-periods'
-import { buildBillingPlanning, countdownLabel, filterBillingPlanning } from '@/lib/billing/planning'
+import { buildBillingPlanning, countdownLabel, filterBillingPlanning, outstandingWithVat } from '@/lib/billing/planning'
+import { getInvoiceTotalsWithVatAction } from '@/app/actions/moloni'
 
 export function BillingPlanningPanel({ statistics, statisticsError, recurring }: {
   statistics: BillingStatisticsData | null; statisticsError?: string; recurring: RecurringPreview
@@ -29,6 +30,25 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring }:
   const filtered = useMemo(() => filterBillingPlanning(rows, filter, search), [rows, filter, search])
   const pageCount = Math.max(1, Math.ceil(filtered.length / 10)), current = Math.min(page, pageCount)
   const visible = filtered.slice((current - 1) * 10, current * 10)
+  // VAT-inclusive totals come from Moloni (as issued), only for the invoices on screen.
+  const [vatTotals, setVatTotals] = useState<Record<string, number | null>>({})
+  const missingVat = visible.filter(r => r.kind === 'invoice').map(r => r.id.slice('invoice:'.length)).filter(id => !(id in vatTotals))
+  const missingKey = missingVat.join(',')
+  useEffect(() => {
+    if (!missingKey) return
+    let active = true
+    getInvoiceTotalsWithVatAction(missingKey.split(','))
+      .then(totals => { if (active) setVatTotals(previous => ({ ...previous, ...totals })) })
+      .catch(() => { if (active) setVatTotals(previous => ({ ...previous, ...Object.fromEntries(missingKey.split(',').map(id => [id, null])) })) })
+    return () => { active = false }
+  }, [missingKey])
+  const withVat = (row: typeof visible[number]) => {
+    if (row.kind !== 'invoice') return '—'
+    const id = row.id.slice('invoice:'.length)
+    if (!(id in vatTotals)) return '…'
+    const cents = outstandingWithVat(vatTotals[id], row.amountCents, row.invoiceNetCents)
+    return cents === null ? 'Indisponível' : money(cents)
+  }
   const dateLabel = (date: string) => date.split('-').reverse().join('/')
   const money = (amount: number | null) => amount === null ? 'Sem valor registado' : (amount / 100).toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' })
   const cards = [
@@ -43,17 +63,21 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring }:
         className="flex min-w-0 flex-1 items-center gap-2 text-left text-[var(--text-primary)]">
         <CalendarClock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
         <h2 className="text-xs font-semibold">Agenda de faturação e pagamentos</h2>
-        <span className="ml-auto hidden text-[10px] text-[var(--text-tertiary)] sm:block">{open ? 'Recolher' : 'Ver detalhes'}</span>
-        <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)] transition-transform motion-reduce:transition-none ${open ? '' : '-rotate-90'}`} />
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-strong)] px-2 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--surface-muted)]">
+          {open ? 'Recolher' : 'Ver detalhes'}
+          <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+        </span>
       </button>
       <button type="button" aria-label="Atualizar dados da agenda" title="Atualizar dados" onClick={() => router.refresh()}
         className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"><RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /></button>
     </div>
     <div className="grid grid-cols-2 divide-x divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] sm:grid-cols-4">
       {cards.map(card => <button key={card.key} type="button" aria-pressed={open && filter === card.key} onClick={() => { setFilter(card.key); setPage(1); setOpen(true) }}
-        className="flex min-w-0 items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--surface-muted)]">
+        title={`Ver a lista: ${card.label}`}
+        className={`group flex min-w-0 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${open && filter === card.key ? 'bg-[var(--surface-muted)] shadow-[inset_0_-2px_0_var(--accent)]' : ''}`}>
         <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-[var(--text-secondary)]"><span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: card.color }} /><span className="truncate">{card.label}</span></span>
-        <span className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">{!statistics && card.key !== 'billing' || !recurring.ready && card.key === 'billing' ? '—' : card.count}</span>
+        <span className="flex items-center gap-1 text-sm font-semibold tabular-nums text-[var(--text-primary)]">{!statistics && card.key !== 'billing' || !recurring.ready && card.key === 'billing' ? '—' : card.count}
+          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-[var(--text-tertiary)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent)] motion-reduce:transition-none" /></span>
       </button>)}
     </div>
     {statisticsError && <p role="alert" className="px-3 py-2 text-[11px] text-[#9F433B]">{statisticsError}</p>}
@@ -71,15 +95,16 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring }:
       <input aria-label="Pesquisar cliente ou fatura na agenda" placeholder="Cliente ou fatura…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-1.5" />
     </div>
     <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]"><tr>
-      <th className="px-2 py-1.5">Cliente</th><th className="px-2 py-1.5">Fatura / Período</th><th className="px-2 py-1.5">Data</th><th className="px-2 py-1.5">Contagem</th><th className="px-2 py-1.5 text-right">Valor sem IVA</th><th className="px-2 py-1.5">Consultar</th>
+      <th className="px-2 py-1.5">Cliente</th><th className="px-2 py-1.5">Fatura / Período</th><th className="px-2 py-1.5">Data</th><th className="px-2 py-1.5">Contagem</th><th className="px-2 py-1.5 text-right">Valor sem IVA</th><th className="px-2 py-1.5 text-right">Valor com IVA</th><th className="px-2 py-1.5">Consultar</th>
     </tr></thead><tbody className="divide-y divide-[var(--border-subtle)]">
       {visible.map(row => <tr key={row.id} className="align-top"><td className="px-2 py-1.5 font-semibold">{row.clientName}</td><td className="px-2 py-1.5"><span className="block font-medium">{row.reference}</span><span className="mt-1 block text-[10px] text-[var(--text-secondary)]">{row.kind === 'invoice' ? 'Pagamento de fatura' : 'Faturação de envios'}{row.note ? ` · ${row.note}` : ''}</span></td>
         <td className="px-2 py-1.5 whitespace-nowrap">{row.date ? dateLabel(row.date) : 'Por definir'}</td>
         <td className="px-2 py-1.5 whitespace-nowrap"><span className="font-semibold" style={{ color: row.bucket === 'overdue' ? '#9F433B' : row.bucket === 'billing_due' ? '#936A32' : undefined }}>{countdownLabel(row.days)}</span>{row.bucket === 'billing_due' && <span className="mt-1 block text-[10px]">Período fechado — emitir manualmente</span>}</td>
         <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{money(row.amountCents)}</td>
+        <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{withVat(row)}</td>
         <td className="px-2 py-1.5">{row.pdfUrl ? <a href={row.pdfUrl} target="_blank" rel="noreferrer" className="font-semibold text-[var(--accent)] underline">Ver fatura</a> : row.kind === 'billing' && row.date ? <a href="#billing-pending" className="font-semibold text-[var(--accent)] underline">Ver contas correntes</a> : '—'}</td>
       </tr>)}
-      {visible.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-[var(--text-secondary)]">Sem registos para este filtro.</td></tr>}
+      {visible.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-[var(--text-secondary)]">Sem registos para este filtro.</td></tr>}
     </tbody></table></div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]"><p>{filtered.length} registos · Página {current} de {pageCount} · {dateLabel(today)} (Lisboa)</p><div className="flex gap-2">
       <button type="button" disabled={current === 1} onClick={() => setPage(current - 1)} className="rounded border border-[var(--border-subtle)] px-2 py-1 disabled:opacity-40">Anterior</button>
