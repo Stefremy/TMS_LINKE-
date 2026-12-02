@@ -87,6 +87,6 @@ export function ClientWebOrders() {
       <h2 className="text-sm font-bold text-slate-800">Ainda não ligou nenhuma loja online</h2>
       <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">Ligue a sua loja Shopify, WooCommerce ou Linke Store para importar encomendas e criar guias sem escrever moradas.</p>
       <Link href={`${basePath}/integracoes`} className="inline-flex mt-4 px-3 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold">Ligar loja</Link>
-    </div> : <WebOrdersPanel orders={orders} stores={stores} basePath={basePath} syncing={syncing} onSyncAll={syncAll} />}
+    </div> : <WebOrdersPanel orders={orders} stores={stores} basePath={basePath} syncing={syncing} onSyncAll={syncAll} onChanged={() => void load().catch(() => {})} />}
   </div>
 }

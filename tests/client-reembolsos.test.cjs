@@ -94,7 +94,7 @@ test('Reembolsos is reserved as a portal section, and each sidebar points to the
  assert.ok(paths.PORTAL_SECTIONS.includes('reembolsos'))
  assert.notEqual(paths.buildStoreSlugs([{id:A,name:'Reembolsos'}]).get(A),'reembolsos')
  const jsx=(type,props)=>({type,props:props||{}}),base='/app/loja-a'
- const load=createLoader({react:{},'react/jsx-runtime':{jsx,jsxs:jsx},'next/link':{default:'link'},'next/navigation':{usePathname:()=>`${base}/reembolsos`},'lucide-react':new Proxy({},{get:(_,p)=>p}),'./ClientScope':{useClientScope:()=>({basePath:base})},'./ClientMessages':{ClientMessageBell:()=>null}})
+ const load=createLoader({react:{},'react/jsx-runtime':{jsx,jsxs:jsx},'next/link':{default:'link'},'next/navigation':{usePathname:()=>`${base}/reembolsos`},'lucide-react':new Proxy({},{get:(_,p)=>p}),'./ClientScope':{useClientScope:()=>({basePath:base})},'./ClientMessages':{ClientMessageBell:()=>null,useClientMessageCounter:()=>null}})
  const tree=load('app/app/components/ClientSidebarNav.tsx').ClientSidebarNav()
  const link=tree.props.children.find(n=>n.props.href===`${base}/reembolsos`)
  assert.ok(link);assert.match(link.props.className,/accent-soft/)

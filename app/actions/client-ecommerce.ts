@@ -53,6 +53,8 @@ export interface SyncedOrder {
   shipping_province?: string
   /** Note left by the customer at checkout (delivery instructions). */
   customer_note?: string
+  /** Short label text the store prepares itself (WooCommerce `_ctt_obs`, e.g. "DESPOCINZAL+CALCAPRETOL"). */
+  carrier_note?: string
   /** Total weight declared by the store, in kg; absent when the store does not send it. */
   total_weight_kg?: number
   payment_method: string
@@ -634,6 +636,7 @@ export async function syncStoreOrdersAction(
             )
             if (meta?.value) trackingCode = String(meta.value)
           }
+          const carrierNote = order.meta_data?.find(m => m.key === "_ctt_obs")?.value
 
           return {
             id: String(order.id),
@@ -658,6 +661,7 @@ export async function syncStoreOrdersAction(
             customer_company: (shipping.address_1 ? shipping.company : billing.company) || shipping.company || billing.company || "",
             shipping_province: (shipping.address_1 ? shipping.state : billing.state) || "",
             customer_note: (order.customer_note || "").trim(),
+            carrier_note: typeof carrierNote === "string" ? carrierNote.replace(/\s+/g, " ").trim() : "",
             payment_method: order.payment_method_title || order.payment_method || "Online",
             is_cod: isCod,
             cod_amount: isCod ? parseFloat(String(order.total || 0)) : 0,

@@ -733,7 +733,7 @@ export function ClientIntegrationsClient() {
 
       {/* ─── TAB 2: IMPORTED ORDERS ─── */}
       {activeTab === "orders" && (
-        <WebOrdersPanel orders={orders} stores={stores} basePath={basePath} syncing={syncingAll} onSyncAll={handleSyncAll} />
+        <WebOrdersPanel orders={orders} stores={stores} basePath={basePath} syncing={syncingAll} onSyncAll={handleSyncAll} onChanged={() => void refreshData()} />
       )}
 
       {/* ─── TAB 3: INTEGRATION GUIDE ─── */}

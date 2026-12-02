@@ -34,7 +34,7 @@ export function ClientMessageBell() {
   return <Link href={`${basePath}/mensagens`} prefetch={false} aria-label={count ? `Mensagens: ${count} por ler` : 'Mensagens'} title="Mensagens"
     className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)] sm:h-9 sm:w-9">
     <Bell aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2} />
-    {count > 0 && <span className="absolute right-0 top-0 min-w-4 rounded-full bg-[#155EEF] px-1 text-center text-[9px] font-semibold leading-4 text-white">{count > 99 ? '99+' : count}</span>}
+    {count > 0 && <span className="absolute right-0 top-0 min-w-4 rounded-full bg-red-600 px-1 text-center text-[9px] font-semibold leading-4 text-white">{count > 99 ? '99+' : count}</span>}
   </Link>
 }
 

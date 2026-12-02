@@ -5,6 +5,8 @@ import Link from "next/link"
 import { ArrowRight, Building2, Check, MessageSquareText, Package, Phone, RefreshCw, Scale, Search } from "lucide-react"
 import type { SyncedOrder } from "@/app/actions/client-ecommerce"
 import { orderToShipmentParams } from "@/lib/ecommerce/order-shipment-prefill"
+import { canBulkShip } from "@/lib/ecommerce/bulk-order-shipment"
+import { BulkCreateGuiasDialog, LabelButtons, useBulkLabels } from "./BulkWebOrders"
 
 type Status = "pending" | "shipped" | "all"
 
@@ -14,12 +16,14 @@ const money = (value: number, currency = "EUR") => {
 }
 
 /** Imported web-store orders, ready to become shipments. Used in Integrações and in Encomendas Web. */
-export function WebOrdersPanel({ orders, stores, basePath, syncing, onSyncAll }: {
+export function WebOrdersPanel({ orders, stores, basePath, syncing, onSyncAll, onChanged }: {
   orders: SyncedOrder[]
   stores: { id: string; name: string }[]
   basePath: string
   syncing: boolean
   onSyncAll: () => void
+  /** Reload after a bulk emission, so emitted orders move to "Com guia". */
+  onChanged: () => void
 }) {
   const [query, setQuery] = React.useState("")
   const [storeId, setStoreId] = React.useState("all")
@@ -39,6 +43,22 @@ export function WebOrdersPanel({ orders, stores, basePath, syncing, onSyncAll }:
       return words.every(word => haystack.includes(word))
     })
   }, [orders, query, storeId, status])
+
+  const key = (order: SyncedOrder) => `${order.store_id}-${order.id}`
+  const selectable = (order: SyncedOrder) => shipped(order) || canBulkShip(order)
+  const [selectedKeys, setSelectedKeys] = React.useState<Set<string>>(new Set())
+  const [bulkOpen, setBulkOpen] = React.useState(false)
+  const labels = useBulkLabels()
+  const selected = orders.filter(order => selectedKeys.has(key(order)) && selectable(order))
+  const toCreate = selected.filter(order => !shipped(order))
+  const toPrint = selected.flatMap(order => order.tracking_number ? [order.tracking_number] : [])
+  const visibleSelectable = visible.filter(selectable)
+  const allVisibleSelected = visibleSelectable.length > 0 && visibleSelectable.every(order => selectedKeys.has(key(order)))
+  const toggle = (keys: string[], on: boolean) => setSelectedKeys(previous => {
+    const next = new Set(previous)
+    for (const k of keys) if (on) next.add(k); else next.delete(k)
+    return next
+  })
 
   const tabs: { key: Status; label: string }[] = [
     { key: "pending", label: "Por enviar" },
@@ -79,6 +99,19 @@ export function WebOrdersPanel({ orders, stores, basePath, syncing, onSyncAll }:
       </div>
     </div>
 
+    {selected.length > 0 && <div className="flex flex-wrap items-center gap-2 bg-emerald-50/60 p-3 rounded-xl border border-emerald-200">
+      <span className="text-xs font-semibold text-slate-700">{selected.length} selecionadas</span>
+      {toCreate.length > 0 && <button type="button" onClick={() => setBulkOpen(true)}
+        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold">
+        <Package aria-hidden className="w-3.5 h-3.5" />Criar guias ({toCreate.length})
+      </button>}
+      {toPrint.length > 0 && <LabelButtons identifiers={toPrint} labels={labels} />}
+      <button type="button" onClick={() => setSelectedKeys(new Set())} className="text-xs font-semibold text-slate-600 hover:underline">Limpar seleção</button>
+      {labels.message && <p role="alert" className="w-full text-xs text-amber-800">{labels.message}</p>}
+    </div>}
+    <BulkCreateGuiasDialog orders={toCreate} open={bulkOpen} onOpenChange={setBulkOpen}
+      onDone={() => { setSelectedKeys(new Set()); onChanged() }} />
+
     {visible.length === 0 ? <div className="bg-white rounded-xl border border-slate-200 p-12 text-center">
       <Package aria-hidden className="w-10 h-10 text-slate-300 mx-auto mb-2" />
       <h3 className="text-sm font-bold text-slate-800">Nenhuma encomenda encontrada</h3>
@@ -92,6 +125,10 @@ export function WebOrdersPanel({ orders, stores, basePath, syncing, onSyncAll }:
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
             <tr>
+              <th className="pl-4 py-3 w-8">
+                <input type="checkbox" aria-label="Selecionar encomendas visíveis" checked={allVisibleSelected} disabled={!visibleSelectable.length}
+                  onChange={() => toggle(visibleSelectable.map(key), !allVisibleSelected)} className="h-4 w-4 accent-[var(--accent)]" />
+              </th>
               <th className="px-4 py-3">Encomenda & Loja</th>
               <th className="px-4 py-3">Destinatário & Morada</th>
               <th className="px-4 py-3">Contacto</th>
@@ -103,7 +140,13 @@ export function WebOrdersPanel({ orders, stores, basePath, syncing, onSyncAll }:
           <tbody className="divide-y divide-slate-100 text-slate-700">
             {visible.map(order => {
               const createUrl = `${basePath}/criar-guia?${orderToShipmentParams(order).toString()}`
-              return <tr key={`${order.store_id}-${order.id}`} className="hover:bg-slate-50/70 transition-colors">
+              return <tr key={key(order)} className="hover:bg-slate-50/70 transition-colors">
+                <td className="pl-4 py-3 align-top">
+                  {selectable(order)
+                    ? <input type="checkbox" checked={selectedKeys.has(key(order))} onChange={event => toggle([key(order)], event.target.checked)}
+                      aria-label={`Selecionar encomenda ${order.order_number}`} className="h-4 w-4 accent-[var(--accent)]" />
+                    : <span title="Ilhas ou estrangeiro: dimensões obrigatórias, crie a guia individualmente." className="text-[10px] font-bold text-amber-700">Ilhas</span>}
+                </td>
                 <td className="px-4 py-3 align-top">
                   <div className="font-bold text-slate-900">{order.order_number}</div>
                   <div className="text-[11px] text-slate-500 mt-0.5">{order.store_name} · {new Date(order.created_at).toLocaleDateString("pt-PT")}</div>

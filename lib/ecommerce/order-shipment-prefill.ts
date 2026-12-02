@@ -18,6 +18,7 @@ export type ImportedOrderForShipment = {
   is_cod?: boolean
   cod_amount?: number
   line_items?: { name: string; quantity: number }[]
+  carrier_note?: string
 }
 
 export type ShipmentPrefill = {
@@ -38,6 +39,10 @@ export type ShipmentPrefill = {
 const OBSERVATIONS_MAX = 500
 const NAME_MAX = 200
 
+/** Portuguese customers often type "3800189" or "3800 189"; carriers expect "3800-189". */
+export const normalizeOrderPostal = (postal: string | undefined, country = "PT") =>
+  country.toUpperCase() === "PT" ? (postal || "").trim().replace(/^(\d{4})\s*-?\s*(\d{3})$/, "$1-$2") : (postal || "").trim()
+
 export const orderReference = (orderNumber: string) => orderNumber.trim().replace(/^#/, "")
 
 /** Recipient line: company and person together, as carriers print a single name. */
@@ -47,19 +52,33 @@ export function recipientDisplayName(name: string, company?: string) {
   return value.slice(0, NAME_MAX)
 }
 
-/** "2x Casaco - Preto, M; 1x Calça" — the articles as the store lists them. */
+/** "2xCasacodesportivo-Preto,M;Calça" — compact, since labels print ~40 characters: no spaces at all and no "1x". */
 export function orderItemsSummary(items: { name: string; quantity: number }[] = []) {
-  return items.map(item => `${item.quantity || 1}x ${item.name}`.replace(/\s+/g, " ").trim()).join("; ")
+  return items.map(item => {
+    const name = item.name.replace(/\s+/g, "")
+    return (item.quantity || 1) > 1 ? `${item.quantity}x${name}` : name
+  }).join(";")
 }
 
 /**
- * "#<ref>" must stay first: after emission it is how the shipment is matched back to the
- * store order (tracking and automatic completion). The articles follow (labels print only ~40
- * characters, so they come before the customer's note), then the note, within the limit.
+ * Label notes: the articles (or the store's short code) first, since labels print only ~40 characters,
+ * then the customer's note. The order number lives in the reference ("#7838"), not here.
  */
-export function orderObservations(orderNumber: string, note?: string, items?: string) {
-  const parts = [`#${orderReference(orderNumber)}`, items, note].map(part => (part || "").replace(/\s+/g, " ").trim()).filter(Boolean)
+export function orderObservations(items?: string, note?: string) {
+  const parts = [items, note].map(part => (part || "").replace(/\s+/g, " ").trim()).filter(Boolean)
   return parts.join(" · ").slice(0, OBSERVATIONS_MAX)
+}
+
+/** "#7838": the "#" marks a reference that links the shipment back to a store order. */
+export const storeOrderReference = (orderNumber: string) => `#${orderReference(orderNumber)}`.slice(0, 100)
+
+/**
+ * Which store order an emitted shipment completes. Imported orders carry "#<n>" in the reference; older
+ * shipments and typed notes used "#<n>" / "Encomenda <n>" in the observations. A plain reference (no "#")
+ * never links, so a manual reference can't complete someone's store order by coincidence.
+ */
+export function linkedStoreOrder(values: { reference?: string; observations?: string }) {
+  return values.reference?.trim().match(/^#\s*([\w-]+)$/)?.[1] || values.observations?.match(/(?:encomenda\s*#?|#)([\w-]+)/i)?.[1]
 }
 
 export function orderToShipmentParams(order: ImportedOrderForShipment): URLSearchParams {
@@ -71,7 +90,7 @@ export function orderToShipmentParams(order: ImportedOrderForShipment): URLSearc
   set("dest_name", order.customer_name)
   set("dest_company", order.customer_company)
   set("dest_address", order.shipping_address)
-  set("dest_postal", order.shipping_postal)
+  set("dest_postal", normalizeOrderPostal(order.shipping_postal, order.shipping_country || "PT"))
   set("dest_city", order.shipping_city)
   set("dest_country", (order.shipping_country || "PT").toUpperCase())
   set("dest_phone", order.customer_phone)
@@ -80,7 +99,8 @@ export function orderToShipmentParams(order: ImportedOrderForShipment): URLSearc
   if (order.is_cod && Number(order.cod_amount) > 0) set("dest_cod", Number(order.cod_amount).toFixed(2))
   if (Number(order.total_weight_kg) > 0) set("dest_weight", Number(order.total_weight_kg))
   set("dest_note", order.customer_note)
-  set("dest_items", orderItemsSummary(order.line_items))
+  // The store's own short label code beats the long article names (labels print ~40 characters).
+  set("dest_items", order.carrier_note?.trim() || orderItemsSummary(order.line_items))
   return params
 }
 
@@ -102,8 +122,8 @@ export function shipmentPrefillFromParams(params: Pick<URLSearchParams, "get">):
     recipientEmail: get("dest_email", "email"),
     codValue: Number.isFinite(cod) && cod > 0 ? cod : 0,
     selectedSpecialServices: Number.isFinite(cod) && cod > 0 ? ["cod"] : [],
-    observations: ref ? orderObservations(ref, note, get("dest_items")) : (get("obs") || note).slice(0, OBSERVATIONS_MAX),
-    ...(ref ? { reference: orderReference(ref).slice(0, 100) } : {}),
+    observations: ref ? orderObservations(get("dest_items"), note) : (get("obs") || note).slice(0, OBSERVATIONS_MAX),
+    ...(ref ? { reference: storeOrderReference(ref) } : {}),
     ...(Number.isFinite(weight) && weight > 0 ? { weightKg: Math.min(weight, 2000) } : {}),
   }
 }

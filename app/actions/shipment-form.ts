@@ -18,6 +18,7 @@ import { createQuotation, QUOTATION_PERMISSIONS } from "@/lib/shipments/quotatio
 import { canRequestCorreosQuotation, publicCorreosQuotationReference } from "@/lib/services/correos/quotation-pricing"
 import { readPortalAccess } from "@/lib/client-portal/suspension"
 import { requiresShipmentDimensions } from "@/lib/services/shipments/parcel-dimensions"
+import { linkedStoreOrder } from "@/lib/ecommerce/order-shipment-prefill"
 
 const failure = (field: ShipmentFieldError["field"], message: string) => ({ success: false as const, error: message, fieldErrors: [{ field, message }] })
 
@@ -98,8 +99,7 @@ async function submitShipment(input: unknown, clientId: string | undefined, quot
 
   // Auto-fulfill order in connected ecommerce store if reference is provided (awaited so serverless never drops it)
   let ecommerceWarning: string | null = null
-  // Only an explicit "#<n>" or "Encomenda <n>" in the notes links the shipment to a store order (imported orders put it first).
-  const orderRef = values.observations?.match(/(?:encomenda\s*#?|#)([\w-]+)/i)?.[1]
+  const orderRef = linkedStoreOrder(values)
   if (result.success && result.guia && orderRef && effectiveClientId) {
     {
       try {

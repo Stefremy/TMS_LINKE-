@@ -102,7 +102,7 @@ test('Opening account details closes the navigation and renders the account moda
     './ClientAccountDetailsModal':{ClientAccountDetailsModal:'account'},
     './ClientSupportRequest':{ClientSupportCard:'support-card'},
     './ClientSidebarNav':{ClientSidebarNav:'navigation'},
-    './ClientMessages':{ClientMessageBell:'message-bell'},
+    './ClientMessages':{ClientMessageBell:'message-bell',useClientMessageCounter:()=>null},
     '@/components/ui/mobile-drawer':{MobileDrawer:'drawer'},
     '@/app/login/actions':{signout:async()=>{}},
   })

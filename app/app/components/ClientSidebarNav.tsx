@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Home, FileText, Search, Plus, UserCheck, CreditCard, Inbox, MapPin, Banknote, Plane, ShoppingBag, ShoppingCart, CalendarDays } from "lucide-react"
 import { useClientScope } from "./ClientScope"
-import { ClientMessageBell } from "./ClientMessages"
+import { ClientMessageBell, useClientMessageCounter } from "./ClientMessages"
 
 function clientNavSections(basePath: string) {
   return [
@@ -49,6 +49,7 @@ export function ClientSidebarNav() {
   const pathname = usePathname()
   const { basePath } = useClientScope()
   const navSections = clientNavSections(basePath)
+  const unread = useClientMessageCounter()?.count || 0
 
   return (
     <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
@@ -82,6 +83,8 @@ export function ClientSidebarNav() {
                 />
                 <span className="truncate">{item.label}</span>
               </div>
+              {item.href === `${basePath}/mensagens` && unread > 0 && <span aria-label={`${unread} por ler`}
+                className="min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-bold leading-5 text-center tabular-nums">{unread > 99 ? "99+" : unread}</span>}
             </Link>
           )
         }),
