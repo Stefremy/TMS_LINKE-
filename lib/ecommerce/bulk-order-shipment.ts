@@ -19,7 +19,7 @@ export function canBulkShip(order: BulkOrder) {
 export function bulkOrderShipment(order: BulkOrder, { client, services, serviceId, weightKg }: {
   client: Cliente; services: ServicoLinke[]; serviceId: string; weightKg: number
 }): { values: ShipmentFormValues; price: number } | { error: string } {
-  if (!canBulkShip(order)) return { error: "Destino com dimensões obrigatórias (ilhas ou estrangeiro): crie esta guia individualmente." }
+  if (!canBulkShip(order)) return { error: "Destino com dimensões obrigatórias (ilhas, Espanha ou estrangeiro): crie esta guia individualmente." }
   const prefill = shipmentPrefillFromParams(orderToShipmentParams(order))
   const values = shipmentDefaults(client, { ...prefill, serviceId, weightKg: prefill?.weightKg || weightKg,
     selectedSpecialServices: prefill?.codValue ? ["cod", "correos_cod"] : [] })

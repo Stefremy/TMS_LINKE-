@@ -153,7 +153,7 @@ export function BulkCreateGuiasDialog({ orders, open, onOpenChange, onDone }: {
       <DialogTitle className="text-base font-bold">Criar guias em massa</DialogTitle>
       {phase === "setup" ? <div className="mt-3 space-y-4 text-sm">
         <DialogDescription className="text-xs text-slate-500">
-          Cada encomenda é emitida como no formulário individual (destinatário, cobrança e observações da loja). Encomendas para as ilhas ou estrangeiro não entram: precisam de dimensões.
+          Cada encomenda é emitida como no formulário individual (destinatário, cobrança e observações da loja). Encomendas para as ilhas, Espanha ou estrangeiro não entram: precisam de dimensões.
         </DialogDescription>
         <div className="grid grid-cols-2 gap-3">
           <label className="text-xs font-semibold text-slate-700">Serviço

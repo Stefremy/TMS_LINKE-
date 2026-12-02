@@ -145,7 +145,8 @@ export function WebOrdersPanel({ orders, stores, basePath, syncing, onSyncAll, o
                   {selectable(order)
                     ? <input type="checkbox" checked={selectedKeys.has(key(order))} onChange={event => toggle([key(order)], event.target.checked)}
                       aria-label={`Selecionar encomenda ${order.order_number}`} className="h-4 w-4 accent-[var(--accent)]" />
-                    : <span title="Ilhas ou estrangeiro: dimensões obrigatórias, crie a guia individualmente." className="text-[10px] font-bold text-amber-700">Ilhas</span>}
+                    : <span title="Ilhas, Espanha e estrangeiro: dimensões obrigatórias, crie a guia individualmente." className="text-[10px] font-bold text-amber-700">
+                      {(order.shipping_country || "PT").toUpperCase() === "PT" ? "Ilhas" : (order.shipping_country || "").toUpperCase() === "ES" ? "Espanha" : "Internac."}</span>}
                 </td>
                 <td className="px-4 py-3 align-top">
                   <div className="font-bold text-slate-900">{order.order_number}</div>

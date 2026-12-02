@@ -79,3 +79,8 @@ test('Portuguese postcodes without dash are normalised for the carrier',()=>{
   assert.equal(run({shipping_postal:'3800189'}).values.recipientPostal,'3800-189')
   assert.equal(run({shipping_postal:' 3800 189 '}).values.recipientPostal,'3800-189')
 })
+test('Spain and any other country never go in bulk, only mainland Portugal',()=>{
+  for(const o of [{shipping_country:'ES',shipping_postal:'28001'},{shipping_country:'es',shipping_postal:'07001'},{shipping_country:'FR',shipping_postal:'75001'},{shipping_country:'DE',shipping_postal:'10115'}]){
+    assert.equal(canBulkShip({...order,...o}),false,o.shipping_country);assert.match(run(o).error,/Espanha/)
+  }
+})
