@@ -24,7 +24,7 @@ export const emailTemplateCatalog: EmailTemplateEntry[] = [
   { id: "client_recovery", name: "Recuperação de palavra-passe", description: "Recuperação de acesso solicitada pelo cliente. Gerido pelo fluxo de autenticação.", subject: "Recuperar palavra-passe · Área do Cliente Linke", readonly: true,
     html_content: clientRecoveryHtml(`${portal}/app/ativar#exemplo-sem-token-real`) },
   { id: "billing_invoice", name: "Fatura e extrato de envios", description: "Email de faturação com os documentos oficiais em anexo.", subject: "Linke | Fatura de Envios FT 2026/123", readonly: true,
-    html_content: invoiceEmailHtml({ clientName: "Loja de demonstração", docTitle: "FT 2026/123", statementNumber: "EXT-2026/123", shipmentsCount: 12, totalStr: "61,50" }) },
+    html_content: invoiceEmailHtml({ clientName: "Loja de demonstração", docTitle: "FT 2026/123", statementNumber: "EXT-2026/123", shipmentsCount: 12, totalStr: "61,50", grossStr: "75,65" }) },
   { id: "period_statement", name: "Extrato periódico de envios", description: "Extrato automático do período de faturação, com PDF em anexo.", subject: "Linke | Extrato de envios · 01/11/2026 a 15/11/2026", readonly: true,
     html_content: periodStatementHtml({ isTest: false, client_name: "Loja de demonstração", label: "01/11/2026 a 15/11/2026", shipments_count: 12, amount: "50,00 €", statement_number: "EXT-2026/123" }) },
   { id: "mail_composer", name: "Email da caixa de correio Ops", description: "Apresentação dos emails escritos pela equipa. O conteúdo e os anexos são definidos no editor de correio.", subject: "Exemplo de mensagem da equipa Linke", readonly: true, sender: "geral@linke.pt",

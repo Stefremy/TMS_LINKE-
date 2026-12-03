@@ -26,7 +26,7 @@ export function clientInvitationHtml(storeName:string,link:string) { return `<di
 
 export function clientRecoveryHtml(link:string) { return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1a3028;padding:32px"><h1>Recuperar palavra-passe</h1><p>Recebemos um pedido para definir uma nova palavra-passe na Área do Cliente Linke.</p><p><a href="${escape(link)}">Definir nova palavra-passe</a></p><p>Este link é pessoal, tem validade limitada e só pode ser utilizado uma vez. A palavra-passe atual continua válida até guardar uma nova.</p><p>Se não fez este pedido, ignore este email.</p></div>` }
 
-export function invoiceEmailHtml(v:{clientName:string;docTitle:string;statementNumber:string;shipmentsCount:number;totalStr:string}) { return `
+export function invoiceEmailHtml(v:{clientName:string;docTitle:string;statementNumber:string;shipmentsCount:number;totalStr:string;grossStr?:string}) { return `
 <!DOCTYPE html>
 <html>
 <head>
@@ -73,7 +73,11 @@ export function invoiceEmailHtml(v:{clientName:string;docTitle:string;statementN
           <tr>
             <td style="padding: 10px 0 0; font-size: 15px; font-weight: 700; color: #16a34a;">Valor a pagar:</td>
             <td style="padding: 10px 0 0; text-align: right; font-size: 16px; font-weight: 800; color: #16a34a;">${escape(v.totalStr)} € + IVA</td>
-          </tr>
+          </tr>${v.grossStr ? `
+          <tr>
+            <td style="padding: 6px 0 0; font-size: 14px; font-weight: 700; color: #0f172a;">Total da fatura (c/ IVA):</td>
+            <td style="padding: 6px 0 0; text-align: right; font-size: 15px; font-weight: 800; color: #0f172a;">${escape(v.grossStr)} €</td>
+          </tr>` : ""}
         </table>
       </div>
       <div class="note">

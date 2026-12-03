@@ -1452,6 +1452,18 @@ export async function sendStatementInvoiceEmailAction(params: {
     const docTitle = ftNumber || stmt.statement_number
     const totalStr = Number(stmt.total_value || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     const shipmentsCount = stmt.shipments_count || stmt.shipments?.length || 0
+    // Official total (c/ IVA) from the issued Moloni document; omitted from the email if unavailable.
+    let grossStr: string | undefined
+    if (stmt.moloni_document_id) {
+      try {
+        const issuer = await getMoloniClientForDocument(supabase, ctx.tenant_id, stmt)
+        const doc = issuer ? await issuer.moloni.request("documents/getOne", { document_id: Number(stmt.moloni_document_id) }) : null
+        const gross = Number(doc?.net_value)
+        if (Number.isFinite(gross) && gross > 0) grossStr = gross.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      } catch (err) {
+        console.warn("Could not read Moloni invoice total for email:", err)
+      }
+    }
 
     // 3. Preparar anexos PDF
     const attachments: Array<{ filename: string; content: Buffer }> = []
@@ -1553,7 +1565,7 @@ export async function sendStatementInvoiceEmailAction(params: {
     }
 
     // 4. HTML Branded Template
-    const html = invoiceEmailHtml({clientName,docTitle,statementNumber:stmt.statement_number,shipmentsCount,totalStr})
+    const html = invoiceEmailHtml({clientName,docTitle,statementNumber:stmt.statement_number,shipmentsCount,totalStr,grossStr})
 
     // 5. Enviar via Resend
     const { sendEmail } = await import("@/lib/email/resend")
