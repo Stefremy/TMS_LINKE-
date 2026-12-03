@@ -122,7 +122,7 @@ async function loadMailboxRows(tenantId: string): Promise<AuditRow[]> {
     delete msg.bodyHtml // loaded on demand by getMailBody
     rows.push(row)
   })
-  for (const action of [ACTION_MUTATION, "tracking_email_sent"]) await read(action, 1000, (row) => rows.push(row))
+  for (const action of [ACTION_MUTATION, "tracking_email_sent", "billing_invoice_email_sent", "billing_receipt_email_sent"]) await read(action, 1000, (row) => rows.push(row))
   return rows.reverse().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
 }
 
@@ -239,6 +239,39 @@ export async function listMailboxMessages(
             createdAt: sentAt,
             updatedAt: sentAt,
             deliveryStatus: d.success === false ? "failed" : "delivered",
+          })
+        }
+      } else if (row.action === "billing_invoice_email_sent" || row.action === "billing_receipt_email_sent") {
+        // Billing emails are sent from notificacoes@ by Resend; show them as sent items (summary only, no stored body).
+        const d = row.details as Record<string, unknown>
+        const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "")
+        const recipientEmail = str(d.recipient_email)
+        const sentAt = str(d.sent_at) || row.created_at
+        const isReceipt = row.action === "billing_receipt_email_sent"
+        const doc = str(d.moloni_document_number) || str(d.statement_number)
+        const autoId = `billing-${isReceipt ? "receipt" : "invoice"}-${str(d.statement_number)}-${sentAt.slice(0, 19)}`
+        if (recipientEmail && !deletedIds.has(autoId) && !messageMap.has(autoId)) {
+          const subject = isReceipt ? `Linke | Recibo da fatura ${doc}` : `Linke | Fatura de Envios ${doc}`
+          const bodyText = `Email de faturação enviado automaticamente para ${recipientEmail}.\n\n• ${isReceipt ? "Recibo" : "Fatura"}: ${doc}\n• Extrato TMS: ${str(d.statement_number)}${isReceipt ? "" : `\n• Anexos: ${str(d.attachments_count) || "0"}`}\n• Remetente: notificacoes@linke.pt\n• Data/Hora: ${new Date(sentAt).toLocaleString("pt-PT", { timeZone: "Europe/Lisbon" })}`
+          messageMap.set(autoId, {
+            id: autoId,
+            threadId: `thread-billing-${str(d.statement_number)}`,
+            account: "notificacoes@linke.pt",
+            folder: "sent",
+            fromName: "Notificações Linke TMS",
+            fromEmail: "notificacoes@linke.pt",
+            toName: recipientEmail.split("@")[0] || "Cliente",
+            toEmail: recipientEmail,
+            subject,
+            snippet: buildMailSnippet(bodyText),
+            bodyText,
+            read: true,
+            starred: false,
+            labels: ["faturacao"],
+            attachments: [],
+            createdAt: sentAt,
+            updatedAt: sentAt,
+            deliveryStatus: "delivered",
           })
         }
       }

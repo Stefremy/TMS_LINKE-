@@ -261,8 +261,11 @@ export default function ContasCorrenteClient({
     }).catch(() => {})
   }
 
+  const receiptInFlight = React.useRef(false)
   const handleConfirmReceipt = async () => {
-    if (!receiptModalStmt) return
+    // Ref, not state: a double-click fires twice before the modal re-renders closed (sent the receipt email twice).
+    if (!receiptModalStmt || receiptInFlight.current) return
+    receiptInFlight.current = true
     const stmt = receiptModalStmt
     setReceiptModalStmt(null)
     setIsLoading(true)
@@ -303,6 +306,7 @@ export default function ContasCorrenteClient({
     } catch (err) {
       notify.error(`Erro ao emitir recibo: ${errorMessage(err) || err}`)
     } finally {
+      receiptInFlight.current = false
       setIsLoading(false)
     }
   }

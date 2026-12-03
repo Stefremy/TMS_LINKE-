@@ -1391,7 +1391,7 @@ export async function sendStatementReceiptEmailAction(statementIdOrNumber: strin
 
     await supabase.from("audit_log").insert({
       tenant_id: ctx.tenant_id, action: "billing_receipt_email_sent",
-      details: { statement_number: stmt.statement_number, moloni_receipt_id: receiptId, recipient_email: targetEmail, sent_at: new Date().toISOString() },
+      details: { statement_number: stmt.statement_number, moloni_document_number: stmt.moloni_document_number, moloni_receipt_id: receiptId, recipient_email: targetEmail, sent_at: new Date().toISOString() },
     })
     return { success: true as const, recipient: targetEmail }
   } catch (err) {
