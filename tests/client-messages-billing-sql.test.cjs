@@ -9,7 +9,7 @@ before(async()=>{
  CREATE TABLE audit_log(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid NOT NULL,action text,details jsonb);
  CREATE TABLE shipments(id uuid PRIMARY KEY,tenant_id uuid,client_id uuid,status text,ops_substatus text,tracking_number text,carrier_tracking_number text,updated_at timestamptz DEFAULT clock_timestamp());
  CREATE TABLE client_transactions(id uuid PRIMARY KEY,tenant_id uuid,client_id uuid,status text,amount numeric,credited_at timestamptz);`)
- for(const f of ['20261023180000_client_messages.sql','20261203150000_client_messages_partial_receipts_credit_notes.sql'])await db.exec(fs.readFileSync(`supabase/migrations/${f}`,'utf8'))
+ for(const f of ['20261023180000_client_messages.sql','20261203150000_client_messages_partial_receipts_credit_notes.sql','20261203170000_client_messages_audit_log_fallback.sql'])await db.exec(fs.readFileSync(`supabase/migrations/${f}`,'utf8'))
  await db.query('INSERT INTO clients VALUES($1,$2)',[A,T])
 })
 after(async()=>db?.close())
