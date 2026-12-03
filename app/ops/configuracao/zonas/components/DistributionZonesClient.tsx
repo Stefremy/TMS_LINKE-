@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { ArrowUpRight, Download, Globe2, Map, Plane, Search, Truck, X } from "lucide-react"
-import { filterDistributionZones, type DistributionZoneGroup } from "@/lib/services/geo/distribution-zones"
+import { filterDistributionZones, ZONES_PDF_GROUPS, type DistributionZoneGroup } from "@/lib/services/geo/distribution-zones"
 
 export function DistributionZonesClient({ groups }: { groups: DistributionZoneGroup[] }) {
   const [selectedGroupId, setSelectedGroupId] = React.useState(groups[0]?.id)
@@ -54,10 +54,10 @@ export function DistributionZonesClient({ groups }: { groups: DistributionZoneGr
             <p className="mt-1 text-xs text-[var(--text-secondary)]">{group.description} <span className="font-medium">{countryCount} países e territórios.</span></p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <a href={`/ops/configuracao/zonas/pdf?group=${group.id}`} download
+          {ZONES_PDF_GROUPS.includes(group.id) && <a href={`/ops/configuracao/zonas/pdf?group=${group.id}`} download
             className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-strong)] px-3 py-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-muted)]">
             <Download aria-hidden="true" className="h-3.5 w-3.5" />Descarregar PDF
-          </a>
+          </a>}
           <div className="relative w-full sm:w-80">
             <label htmlFor="zone-country-search" className="sr-only">Pesquisar país, código ISO ou zona</label>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />

@@ -18,6 +18,9 @@ function countriesFromCodes(codes: readonly string[], names: Readonly<Record<str
     .sort(compareCountryNames)
 }
 
+// Correos coverage is still being reviewed before it goes to customers.
+export const ZONES_PDF_GROUPS: readonly DistributionZoneGroup["id"][] = ["ctt_road", "ctt_air"]
+
 /** Display each carrier's coverage using its own service's zone definitions. */
 export function getDistributionZoneGroups(): DistributionZoneGroup[] {
   const internationalCountries = Object.entries(COUNTRY_TO_ZONE_MAP)
