@@ -1,4 +1,5 @@
 import { loadStandardSpecialFees } from "./standard-special-fees"
+import { supportsDatabaseFeature } from "@/lib/supabase/schema-capabilities"
 import { withStandardSpecialFees } from "./special-fees"
 import type { AuthContext } from "@/lib/auth/context"
 import type { SupabaseClient } from "@supabase/supabase-js"
@@ -70,7 +71,11 @@ async function loadPricingContext(supabase: SupabaseClient, ctx: AuthContext, cl
         .eq("details->>id", clientId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
       supabase.from("audit_log").select("id").eq("tenant_id", ctx.tenant_id).eq("action", "deleted_client")
         .eq("details->>id", clientId).limit(1).maybeSingle(),
-      supabase.from("servicos_linke").select("*").eq("tenant_id", ctx.tenant_id).limit(2000),
+      // Skip the table where it does not exist (services then live only in audit_log): avoids a failing request per quote.
+      (async (): Promise<{ data: (ServicoLinke & { client_id?: string })[] | null; error: { code: string } | null }> =>
+        await supportsDatabaseFeature(supabase, "servicos_linke")
+          ? await supabase.from("servicos_linke").select("*").eq("tenant_id", ctx.tenant_id).limit(2000)
+          : { data: null, error: { code: "42P01" } })(),
       supabase.from("audit_log").select("details").eq("tenant_id", ctx.tenant_id).eq("action", "servicos_linke_data")
         .order("created_at", { ascending: false }).limit(2000),
       supabase.from("audit_log").select("details").eq("tenant_id", ctx.tenant_id).eq("action", "deleted_servico_linke").limit(2000),

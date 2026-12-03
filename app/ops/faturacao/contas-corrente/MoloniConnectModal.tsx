@@ -51,10 +51,9 @@ export function MoloniConnectModal({ isOpen, onClose, config, environment = "tes
 
   const clientId = config?.clientId || (environment === "live" ? "" : "518600300")
   const currentOrigin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"
-  // The server derives the public callback from OPS_ORIGIN.
-  const registeredCallbackUri = config?.redirectUri || `${currentOrigin}/api/moloni/callback`
-  // Correct Moloni OAuth authorization endpoint
-  const oauthAuthUrl = `https://www.moloni.pt/ac/root/oauth/?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(registeredCallbackUri)}&state=${environment}`
+  // The server derives the public callback from OPS_ORIGIN; authorization starts on that same origin so its state cookie returns with the callback.
+  const callbackOrigin = new URL(config?.redirectUri || `${currentOrigin}/api/moloni/callback`).origin
+  const oauthAuthUrl = `${callbackOrigin}/api/moloni/authorize?environment=${environment}`
 
   return (
     <div className="tms-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">

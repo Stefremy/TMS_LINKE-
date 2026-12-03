@@ -71,7 +71,7 @@ export function matchesShipmentListFilters(row: FilterableShipment, filters: Shi
   const label = getShipmentStatusConfig(rawStatus).label
   const statusKey = normalizeFilterText(status).replace(/[_-]+/g, " ")
   if (statusKey && statusKey !== "todos") {
-    const target = ["pendente", "pendentes"].includes(statusKey) ? "aguarda entrada" : statusKey === "incidencias" ? "incidencia" : statusKey
+    const target = ["pendente", "pendentes"].includes(statusKey) ? "aguarda entrada" : statusKey === "incidencias" ? "incidencia" : ["cancelado", "cancelados"].includes(statusKey) ? "anulado" : statusKey
     const current = rawStatus === "rascunho" ? "aguarda entrada" : normalizeFilterText(label)
     if (current !== target) return false
   }

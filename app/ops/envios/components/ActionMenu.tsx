@@ -31,6 +31,7 @@ import {
 import { convertZplToPdfAction, syncCttTrackingAction } from "@/app/actions/ctt"
 import { printCttLabel, downloadCttLabel } from "@/lib/label-utils"
 import { fetchOfficialShipmentLabel } from "@/lib/official-shipment-label"
+import { DELIVERED_LABEL_MESSAGE } from "@/lib/shipments/label-access"
 import { DuplicateShipmentModal } from "./DuplicateShipmentModal"
 import { isDeliveredStatus } from "@/lib/status-helpers"
 
@@ -121,6 +122,7 @@ export function ActionMenu({
   const handlePrint = async () => {
     setIsOpen(false)
     if (isVoided) { notify.warning("Envio anulado: a etiqueta já não pode ser impressa nem descarregada."); return }
+    if (rawStatus === "entregue") { notify.warning(DELIVERED_LABEL_MESSAGE); return }
     setIsProcessing(true)
     try {
       const label = await getOrFetchLabel()
@@ -133,6 +135,7 @@ export function ActionMenu({
   const handleDownload = async () => {
     setIsOpen(false)
     if (isVoided) { notify.warning("Envio anulado: a etiqueta já não pode ser impressa nem descarregada."); return }
+    if (rawStatus === "entregue") { notify.warning(DELIVERED_LABEL_MESSAGE); return }
     setIsProcessing(true)
     try {
       const label = await getOrFetchLabel()

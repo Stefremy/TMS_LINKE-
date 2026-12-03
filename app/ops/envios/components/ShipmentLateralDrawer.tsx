@@ -34,6 +34,7 @@ import { getShipmentTrackingTimelineAction, getShipmentLabelAction } from "@/app
 import { syncCttTrackingAction, convertZplToPdfAction } from "@/app/actions/ctt"
 import { printCttLabel, downloadCttLabel } from "@/lib/label-utils"
 import { fetchOfficialShipmentLabel } from "@/lib/official-shipment-label"
+import { DELIVERED_LABEL_MESSAGE } from "@/lib/shipments/label-access"
 import { Button } from "@/components/ui/button"
 import { CarrierMeasurementsPanel } from '@/components/shipments/CarrierMeasurementsPanel'
 import { ShipmentChargeBreakdown } from "@/components/shipments/ShipmentChargeBreakdown"
@@ -168,6 +169,7 @@ export function ShipmentLateralDrawer({
 
   const handleDownloadLabel = async () => {
     if (["anulado", "cancelado"].includes(String(rawStatus).toLowerCase())) { notify.warning("Envio anulado: a etiqueta já não pode ser impressa nem descarregada."); return }
+    if (String(rawStatus).toLowerCase() === "entregue") { notify.warning(DELIVERED_LABEL_MESSAGE); return }
     setIsPrinting(true)
     try {
       let labelToDownload = await fetchOfficialShipmentLabel(shipment, getShipmentLabelAction, [

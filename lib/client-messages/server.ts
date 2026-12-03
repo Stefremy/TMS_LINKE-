@@ -18,6 +18,16 @@ function isMissingMessagesSchema(error: { code?: string } | null | undefined): b
   return Boolean(error?.code && ['PGRST202', 'PGRST205', '42883', '42P01'].includes(error.code))
 }
 
+// shortcut: remembered per server instance, so a database without the messages functions costs one 404 per cold start
+// instead of one per request; a deploy or cold start after applying the migration picks the functions up again.
+let messagesSchemaMissing = false
+async function messagesRpc(db: SupabaseClient, fn: string, args: Record<string, unknown>) {
+  if (messagesSchemaMissing) return { data: null, error: { code: 'PGRST202' } }
+  const res = await db.rpc(fn, args)
+  if (isMissingMessagesSchema(res.error)) messagesSchemaMissing = true
+  return res
+}
+
 export async function authorizeMessageClient(db: SupabaseClient, ctx: AuthContext | null, clientId: string): Promise<AuthorizedScope> {
   if (!ctx?.user?.id || !ctx.tenant_id || !['client', 'employee', 'admin'].includes(ctx.role || '')) {
     throw new ClientMessageError('Inicie sessão para consultar as mensagens.', 401)
@@ -168,7 +178,7 @@ export async function listClientMessages(
   if (kind && !['info', 'invoice', 'payment', 'incident', 'weight'].includes(kind)) {
     throw new ClientMessageError('Tipo de mensagem inválido.')
   }
-  const { data, error } = await db.rpc('client_message_page', {
+  const { data, error } = await messagesRpc(db, 'client_message_page', {
     p_tenant: scope.tenant,
     p_client: scope.client,
     p_user: scope.user,
@@ -199,7 +209,7 @@ export async function markClientMessagesRead(
     throw new ClientMessageError('Seleção de mensagens inválida.')
   }
   const uniqueIds = [...new Set(ids)]
-  const { error } = await db.rpc('mark_client_messages_read', {
+  const { error } = await messagesRpc(db, 'mark_client_messages_read', {
     p_tenant: scope.tenant,
     p_client: scope.client,
     p_user: scope.user,
@@ -280,7 +290,7 @@ export async function sendClientMessage(
   if (!messageUuid(input.requestId)) {
     throw new ClientMessageError('Pedido de envio inválido.')
   }
-  const { data, error } = await db.rpc('send_client_message', {
+  const { data, error } = await messagesRpc(db, 'send_client_message', {
     p_tenant: scope.tenant,
     p_client: scope.client,
     p_user: scope.user,

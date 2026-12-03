@@ -70,7 +70,8 @@ test('inbox read failures keep the unread state; confirmed writes update it and 
 test('audit_log fallback delivers messages end-to-end when client_messages RPCs are missing (PGRST202)',async()=>{
  const tables={clients:[{id:A,tenant_id:T},{id:B,tenant_id:T}],audit_log:[]}
  const db=fakeSupabase(tables,null,{persistInserts:true})
- db.client.rpc=async()=>({data:null,error:{code:'PGRST202',message:'Could not find function in schema cache'}})
+ let rpcCalls=0
+ db.client.rpc=async()=>(rpcCalls++,{data:null,error:{code:'PGRST202',message:'Could not find function in schema cache'}})
  let activeCtx={...staff,user:{id:U},permissions:['Pedidos de Recolha & Distribuição']}
  const load=createLoader({'@/lib/auth/context':{getAuthContext:async()=>activeCtx},'@/lib/supabase/server':{createAdminClient:()=>db.client}})
  const route=load('app/api/client-messages/route.ts')
@@ -115,4 +116,6 @@ test('audit_log fallback delivers messages end-to-end when client_messages RPCs 
  assert.equal(afterRead.messages.length,1)
  assert.ok(afterRead.messages[0].read_at)
  assert.equal((await (await get('clientId='+A+'&unread=1')).json()).messages.length,0)
+ // The missing functions are tried once; every later request goes straight to audit_log.
+ assert.equal(rpcCalls,1)
 })

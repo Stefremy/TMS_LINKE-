@@ -42,5 +42,7 @@ alter table shipments
 alter table carrier_connections enable row level security;
 alter table tenant_integrations enable row level security;
 
-create policy if not exists "Allow all operations for carrier_connections" on carrier_connections for all using (true) with check (true);
-create policy if not exists "Allow all operations for tenant_integrations" on tenant_integrations for all using (true) with check (true);
+drop policy if exists "Allow all operations for carrier_connections" on carrier_connections;
+create policy "Allow all operations for carrier_connections" on carrier_connections for all using (true) with check (true);
+drop policy if exists "Allow all operations for tenant_integrations" on tenant_integrations;
+create policy "Allow all operations for tenant_integrations" on tenant_integrations for all using (true) with check (true);

@@ -103,18 +103,22 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
 
   
   }
+  // Searches, filters and pages reload on the server: keep a visible loading state until the new list arrives.
+  const [isNavigating, startNavigation] = React.useTransition()
+  const searchPending = searchAutoEnabled && viewMode === "envios" && searchQuery !== (initialSearch || "")
+  const listLoading = isNavigating || searchPending
   const navigateFilters = (nextFilters = filters, search = searchQuery, status = statusFilter) => {
     if (shipmentFiltersError(nextFilters)) return
     setSelectedIds([])
     setSearchAutoEnabled(false)
     setRequestedSearch(search)
-    router.push(`/ops/envios?${shipmentListQuery(nextFilters, search, status, pagination?.pageSize)}`, { scroll: false })
+    startNavigation(() => router.push(`/ops/envios?${shipmentListQuery(nextFilters, search, status, pagination?.pageSize)}`, { scroll: false }))
   }
   React.useEffect(() => {
     if (!searchAutoEnabled || viewMode !== "envios" || searchQuery === (initialSearch || "")) return
     const timer = setTimeout(() => {
       setRequestedSearch(searchQuery)
-      router.push(`/ops/envios?${shipmentListQuery(initialFilters, searchQuery, statusFilter, pagination?.pageSize)}`, { scroll: false })
+      startNavigation(() => router.push(`/ops/envios?${shipmentListQuery(initialFilters, searchQuery, statusFilter, pagination?.pageSize)}`, { scroll: false }))
     }, 400)
     return () => clearTimeout(timer)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,7 +287,9 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <div className="w-full sm:w-[320px]">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none" />
+            {listLoading
+              ? <Loader2 aria-hidden="true" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--accent)] animate-spin pointer-events-none" />
+              : <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none" />}
             <input 
               type="text" 
               placeholder="Pesquisar guia, cliente, destino ou telefone"
@@ -446,10 +452,13 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
       )}
 
       {/* Table Area (Desktop Table + Mobile Card View) */}
-      <div className="flex-1 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <div aria-busy={listLoading} className={`flex-1 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-opacity ${listLoading ? "opacity-60" : ""}`}>
+        <span role="status" className="sr-only">{listLoading ? "A pesquisar envios…" : ""}</span>
         {filteredEnvios.length === 0 ? (
           <div className="px-4 py-12 text-center text-[var(--text-secondary)]">
-            Nenhum envio encontrado com a pesquisa atual.
+            {listLoading
+              ? <span className="inline-flex items-center gap-2"><Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-[var(--accent)]" />A pesquisar em todos os envios…</span>
+              : "Nenhum envio encontrado com a pesquisa atual."}
           </div>
         ) : (
           <>
@@ -834,7 +843,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                   else params.set("pageSize", String(size))
                   params.delete("page")
                   setSelectedIds([])
-                  router.push(`?${params.toString()}`, { scroll: false })
+                  startNavigation(() => router.push(`?${params.toString()}`, { scroll: false }))
                 }}
                 className="h-7 rounded-md border border-[var(--border-strong)] bg-[var(--surface-bg)] px-1.5 text-[11px] text-[var(--text-primary)]"
               >
@@ -848,7 +857,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
               onClick={() => {
                 const params = new URLSearchParams(window.location.search)
                 params.set("page", (pagination.page - 1).toString())
-                router.push(`?${params.toString()}`)
+                startNavigation(() => router.push(`?${params.toString()}`))
               }}
               className="h-7 text-[11px]"
             >
@@ -861,7 +870,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
               onClick={() => {
                 const params = new URLSearchParams(window.location.search)
                 params.set("page", (pagination.page + 1).toString())
-                router.push(`?${params.toString()}`)
+                startNavigation(() => router.push(`?${params.toString()}`))
               }}
               className="h-7 text-[11px]"
             >

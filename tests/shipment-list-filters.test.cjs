@@ -13,6 +13,9 @@ test('all filters intersect, support carrier exclusion, and keep missing-driver 
  assert.equal(match({...row,recipient_country:'BE',is_return:true},{...empty,context:'international',type:'return'}),true)
  assert.equal(match(row,empty,'alvaro','Em Trânsito'),true)
  assert.equal(match(row,empty,'alvaro','Entregue'),false)
+ // Cancelled shipments are labelled "Anulado"; the Cancelado tab must still find them.
+ for(const status of ['cancelado','anulado'])assert.equal(match({...row,status},empty,'','Cancelado'),true)
+ assert.equal(match(row,empty,'','Cancelado'),false)
 })
 test('date ranges are inclusive in Lisbon, use the selected field, and never treat label creation as collection',()=>{
  assert.equal(match(row,{...empty,dateFrom:'2026-10-29',dateTo:'2026-10-29'}),true)
@@ -97,4 +100,32 @@ test('search finds recipient and sender phones regardless of spaces or the +351 
  for(const q of ['913345678','4567','abc912345678'])assert.equal(match(phoned,empty,q),false,q)
  assert.equal(match({...phoned,recipient_phone:'912345678'},empty,'+351 912 345 678'),true)
  assert.equal(match(phoned,empty,'912345678','Entregue'),false) // os outros filtros continuam a aplicar-se
+})
+test('default view and status tabs read only the page in full and return exactly what the full scan returns',async()=>{
+ const statuses=['pendente','rascunho','entrada_rede','recolhido','em_transito','em_distribuicao','entregue','incidencia','devolvido','cancelado']
+ const rows=Array.from({length:130},(_,i)=>native(`s${String(i).padStart(3,'0')}`,{
+  status:statuses[i%statuses.length],
+  created_at:`2026-10-${String(1+(i%28)).padStart(2,'0')}T10:00:00Z`, // repeated dates: the id breaks ties
+  service_type:i%3?'DD':'DB',...(i%10===0?{carrier_code:undefined,tracking_number:'1234567890123456'}:{})}))
+ const snapshots=[
+  {...snapshot('s001',{driver_id:'d-old',driver_name:'Antigo'}),created_at:'2026-10-01T09:00:00Z'},
+  {...snapshot('s001',{driver_id:'d1',driver_name:'João',recipient_country:'PT',recipient_postal:'9000-001'}),created_at:'2026-10-02T09:00:00Z'},
+  snapshot('s050',{driver_id:'d2',driver_name:'Rita'}),snapshot('gone',{driver_id:'d3',driver_name:'Apagado'}),
+ ]
+ const everything={...empty,carrierOp:'neq'} // no carrier chosen: matches every row but forces the full scan
+ const cases=[[undefined,1,50],[undefined,2,50],[undefined,3,50],[undefined,9,50],[undefined,1,200],
+  ...['Todos','Pendente','Em Trânsito','Em Distribuição','Entregue','Incidência','Devolvido','Cancelado','Entregue (PUDO)'].map(st=>[st,1,50]),['Em Trânsito',2,10]]
+ for(const [status,page,pageSize] of cases){
+  const fast=harness({rows,snapshots}),full=harness({rows,snapshots})
+  const a=await fast.load({page,pageSize,status}),b=await full.load({page,pageSize,status,filters:everything})
+  const label=`${status} page ${page}`
+  assert.deepEqual(a.data,b.data,label);assert.deepEqual([a.total,a.page,a.totalPages],[b.total,b.page,b.totalPages],label)
+  assert.deepEqual(a.facets,b.facets,label)
+  if(['Pendente','Em Trânsito','Entregue','Devolvido','Cancelado'].includes(status))assert.ok(a.total>0,label) // a real comparison, not two empty lists
+  // Only the page is read in full and enriched.
+  const fullReads=fast.db.queries.filter(q=>q.table==='shipments'&&q.projection?.includes('recipient_name'))
+  assert.ok(fullReads.length<=1,label)
+  for(const q of fullReads)assert.ok(q.filters.find(f=>f.field==='id').value.length<=pageSize,label)
+  for(const q of fast.db.queries.filter(q=>q.table==='audit_log'&&q.filters.some(f=>f.field==='details->>id')))assert.ok(q.filters.find(f=>f.field==='details->>id').value.length<=pageSize,label)
+ }
 })
