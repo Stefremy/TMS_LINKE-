@@ -8,6 +8,8 @@ import { notify } from '@/lib/notify'
 import { lisbonDate } from '@/lib/billing/recurring-periods'
 import { AnimatedDisclosure } from './AnimatedDisclosure'
 import { CreditNoteButton } from '../notas-credito/components/CreditNoteButton'
+import { ReceiptAmountField } from './ReceiptAmountField'
+import { invoiceReceipts, isPartiallyPaid, paidPercent } from '@/lib/billing/partial-payments'
 
 export interface CustomInvoiceRow {
   audit_id?: string
@@ -29,6 +31,8 @@ export interface CustomInvoiceRow {
   credit_pending?: boolean
   credited_total?: number
   outstanding_value?: number
+  receipts?: { receipt_id: number; number?: string; date: string; amount: number; pdf?: string }[]
+  invoice_gross?: number
   credit_notes?: { id: string; number?: string; total?: number }[]
 }
 
@@ -51,7 +55,7 @@ export function CustomInvoicesPanel({ invoices, moloniConnected }: { invoices: C
   const [filter, setFilter] = useState<Filter>('open')
   const [search, setSearch] = useState('')
   const [target, setTarget] = useState<CustomInvoiceRow | null>(null)
-  const [amount, setAmount] = useState(0)
+  const [amount, setAmount] = useState<number | null>(null)
   const [date, setDate] = useState('')
   const [notes, setNotes] = useState('')
   const [methods, setMethods] = useState<PaymentMethod[]>([])
@@ -72,19 +76,12 @@ export function CustomInvoicesPanel({ invoices, moloniConnected }: { invoices: C
     if (!moloniConnected) { notify.error('Ligue o Moloni antes de emitir recibos.'); return }
     setBusy(inv.id)
     try {
-      let value = outstanding(inv)
-      if (Number(inv.credited_total || 0) > 0) {
-        const { previewCreditAdjustedReceiptAction } = await import('@/app/actions/credit-notes')
-        const preview = await previewCreditAdjustedReceiptAction({ id: inv.audit_id || inv.id, kind: 'custom_invoice' })
-        if (!preview.success) { notify.error(preview.error); return }
-        value = preview.data.remainingTotal
-      }
       const { getMoloniPaymentMethodsAction } = await import('@/app/actions/moloni')
       const res = await getMoloniPaymentMethodsAction()
       const list = res.success ? res.methods : []
       setMethods(list)
       setMethod((list.find(m => /transfer[eê]ncia/i.test(m.name)) || list[0])?.payment_method_id || 0)
-      setAmount(value); setDate(today); setNotes(''); setTarget(inv)
+      setAmount(null); setDate(today); setNotes(''); setTarget(inv)
     } catch {
       notify.error('Não foi possível confirmar o valor por liquidar no Moloni. Tente novamente.')
     } finally { setBusy(null) }
@@ -96,9 +93,11 @@ export function CustomInvoicesPanel({ invoices, moloniConnected }: { invoices: C
     try {
       const { emitCustomInvoiceReceiptAction } = await import('@/app/actions/moloni')
       const res = await emitCustomInvoiceReceiptAction(target.audit_id || target.id,
-        { date, paymentMethodId: method || undefined, notes: notes.trim() || undefined })
+        { date, paymentMethodId: method || undefined, notes: notes.trim() || undefined, amount: amount ?? undefined })
       if (!res.success) { notify.error(`Erro ao emitir recibo: ${res.error}`); return }
-      notify.success(`Recibo emitido para ${target.invoice_number}.`)
+      notify.success(res.resumed ? 'Foi concluído um recibo anterior que estava por confirmar. Confira a fatura antes de emitir outro.'
+        : res.settled ? `Recibo emitido para ${target.invoice_number}. Fatura liquidada.`
+        : `Recibo parcial de ${money(res.amount)} emitido para ${target.invoice_number}. Fica em dívida ${money(res.remaining)}.`)
       if (res.moloniReceiptPdf) window.open(res.moloniReceiptPdf, '_blank', 'noopener')
       setTarget(null)
       router.refresh()
@@ -177,8 +176,15 @@ export function CustomInvoicesPanel({ invoices, moloniConnected }: { invoices: C
                     : !official ? <span className="font-semibold text-[var(--status-warning)]">Sem fatura Moloni</span>
                     : inv.credit_pending ? <span className="font-semibold text-[var(--status-warning)]">Nota de crédito por confirmar</span>
                     : overdue ? <span className="font-semibold text-[var(--status-danger,#9F433B)]">Em atraso</span>
+                    : isPartiallyPaid(inv) ? <span className="font-semibold text-[var(--accent)]">Parcial · {paidPercent(inv)}% pago</span>
                     : <span className="font-semibold text-[var(--status-warning)]">Aguardando recibo</span>}
                 </p>
+                {invoiceReceipts(inv).length > 0 && <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--text-secondary)]" aria-label={`Recibos da fatura ${inv.invoice_number}`}>
+                  {invoiceReceipts(inv).map(r => <li key={r.receipt_id} className="tabular-nums">
+                    {r.number || `Recibo #${r.receipt_id}`} · {dateLabel(r.date)} · {money(Number(r.amount))}
+                    {r.pdf && <> · <a href={r.pdf} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--accent)] underline">Descarregar</a></>}
+                  </li>)}
+                </ul>}
                 {credited(inv) && <p className="text-[11px] mt-0.5 text-[var(--text-secondary)]">
                   Notas de crédito: {(inv.credit_notes || []).map(n => n.number || 'NC').join(', ') || '—'} · −{money(Number(inv.credited_total || 0))}
                 </p>}
@@ -193,10 +199,10 @@ export function CustomInvoicesPanel({ invoices, moloniConnected }: { invoices: C
                   {!paid && official && !inv.credit_pending && due > 0 && <button type="button" disabled={busy !== null} onClick={() => startReceipt(inv)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-[var(--accent)] text-white disabled:opacity-50">
                     {busy === inv.id ? <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin" /> : <ReceiptText aria-hidden="true" strokeWidth={1.75} className="w-3.5 h-3.5" />}
-                    Emitir Recibo
+                    {isPartiallyPaid(inv) ? 'Emitir outro recibo' : 'Emitir Recibo'}
                   </button>}
                   {!closed(inv) && official && inv.client_id && <CreditNoteButton source={{ id: inv.audit_id || inv.id, kind: 'custom_invoice' }} />}
-                  {inv.moloni_receipt_pdf && <a href={inv.moloni_receipt_pdf} target="_blank" rel="noopener noreferrer"
+                  {inv.moloni_receipt_pdf && invoiceReceipts(inv).length === 0 && <a href={inv.moloni_receipt_pdf} target="_blank" rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold border border-[var(--border-subtle)] text-[var(--status-success)] hover:bg-[var(--surface-muted)]">
                     <Download aria-hidden="true" strokeWidth={1.75} className="w-3.5 h-3.5" /> Recibo
                   </a>}
@@ -224,10 +230,7 @@ export function CustomInvoicesPanel({ invoices, moloniConnected }: { invoices: C
           </button>
         </div>
         <div className="px-6 py-5 space-y-4">
-          <div className="rounded-xl px-4 py-3 flex items-center justify-between bg-[var(--accent-soft)] border border-[rgba(18,138,71,0.15)]">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">Valor a receber</span>
-            <span className="text-base font-bold text-[var(--accent)]">{money(amount)}</span>
-          </div>
+          <ReceiptAmountField key={String(target.moloni_document_id)} moloniDocumentId={String(target.moloni_document_id)} onChange={setAmount} />
           <label className="block">
             <span className="block text-xs font-semibold mb-1.5 text-[var(--text-primary)]">Data de Emissão</span>
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
@@ -248,7 +251,7 @@ export function CustomInvoicesPanel({ invoices, moloniConnected }: { invoices: C
         </div>
         <div className="flex items-center gap-3 px-6 pb-5 pt-4 border-t border-[var(--border-subtle)]">
           <button type="button" onClick={() => setTarget(null)} className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-[var(--surface-muted)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">Cancelar</button>
-          <button type="button" onClick={confirmReceipt} disabled={busy !== null || !date}
+          <button type="button" onClick={confirmReceipt} disabled={busy !== null || !date || amount === null}
             className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white disabled:opacity-40">
             {busy ? 'A emitir…' : 'Emitir Recibo'}
           </button>

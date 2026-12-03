@@ -23,6 +23,8 @@ import { billingViewFiltersUrl, type BillingViewSelection } from "@/lib/billing/
 import { addCalendarDays } from '@/lib/billing/recurring-periods'
 import { MoloniConnectModal } from "./MoloniConnectModal"
 import { useIssueInvoiceDialog } from "./IssueInvoiceDialog"
+import { ReceiptAmountField } from "./ReceiptAmountField"
+import { invoiceReceipts, isPartiallyPaid, paidPercent } from "@/lib/billing/partial-payments"
 
 /** "Fatura-recibo" (FR, issued already paid) vs "Fatura" (FT, needs a separate recibo). Older records only have the number prefix. */
 function DocumentKindBadge({ stmt }: { stmt: { document_type?: string; moloni_document_number?: string | number | null } }) {
@@ -106,6 +108,7 @@ export default function ContasCorrenteClient({
   const [receiptDate, setReceiptDate] = React.useState<string>(new Date().toISOString().split('T')[0])
   const [receiptPaymentMethod, setReceiptPaymentMethod] = React.useState<number>(3320318)
   const [receiptNotes, setReceiptNotes] = React.useState<string>("")
+  const [receiptAmount, setReceiptAmount] = React.useState<number | null>(null)
   const [availablePaymentMethods, setAvailablePaymentMethods] = React.useState<Array<{ payment_method_id: number; name: string }>>([
     { payment_method_id: 3320318, name: "Transferência Bancária" },
     { payment_method_id: 3320323, name: "Multibanco / MB Way" },
@@ -245,6 +248,7 @@ export default function ContasCorrenteClient({
     const defaultMethod = availablePaymentMethods.find(m => /transfer[eê]ncia/i.test(m.name))
     setReceiptPaymentMethod(defaultMethod?.payment_method_id || 3320318)
     setReceiptNotes("")
+    setReceiptAmount(null)
     setReceiptModalStmt(stmt)
 
     // Load actual live payment methods from Moloni
@@ -273,7 +277,7 @@ export default function ContasCorrenteClient({
       const { emitMoloniReceiptForStatementAction } = await import("@/app/actions/moloni")
       const res = await emitMoloniReceiptForStatementAction(
         stmt.statement_number || stmt.id,
-        { date: receiptDate, paymentMethodId: receiptPaymentMethod, notes: receiptNotes || undefined }
+        { date: receiptDate, paymentMethodId: receiptPaymentMethod, notes: receiptNotes || undefined, amount: receiptAmount ?? undefined }
       )
       if (res.success) {
         if (res.moloniReceiptPdf) {
@@ -289,7 +293,10 @@ export default function ContasCorrenteClient({
             console.error("Auto download failed", err)
           }
         }
-        notify.success("Recibo emitido com sucesso! A conta foi liquidada e está disponível no arquivo da loja.")
+        const eur = (n: number) => n.toLocaleString("pt-PT", { style: "currency", currency: "EUR" })
+        notify.success(res.resumed ? "Foi concluído um recibo anterior que estava por confirmar. Confira a fatura antes de emitir outro."
+          : res.settled ? "Recibo emitido com sucesso! A fatura ficou liquidada e está disponível no arquivo da loja."
+          : `Recibo parcial de ${eur(res.amount)} emitido. Fica em dívida ${eur(res.remaining)}.`)
         // Email the receipt automatically; a failed email never undoes the receipt.
         try {
           const { sendStatementReceiptEmailAction } = await import("@/app/actions/moloni")
@@ -489,10 +496,10 @@ export default function ContasCorrenteClient({
             className="text-[11px] font-semibold text-[var(--accent)] hover:underline">Limpar</button>}
         </div>
         <div className="bg-[var(--surface-muted)] border-b border-[var(--border-subtle)] px-6 py-3.5 tms-wide-grid grid-cols-12 gap-4 items-center">
-          <div className="col-span-5 text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Cliente</div>
-          <div className="col-span-3 text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider text-center">Envios (Selecionados)</div>
-          <div className="col-span-2 text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider text-right">Valor A Faturar</div>
-          <div className="col-span-2 text-[11px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider text-right">Ação</div>
+          <div className="col-span-4 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Cliente</div>
+          <div className="col-span-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Estado</div>
+          <div className="col-span-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)] text-right">Valor s/ IVA</div>
+          <div className="col-span-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)] text-right">Ação</div>
         </div>
         
         <div className="divide-y divide-[var(--border-subtle)]">
@@ -519,23 +526,23 @@ export default function ContasCorrenteClient({
                     <div className="tms-billing-client flex items-center gap-3">
                       <StoreAvatar name={client.short_name || client.legal_name || "Loja"} logoUrl={client.logo_url} color={client.color} />
                       <div>
-                        <p className="font-bold break-words text-[var(--text-primary)] text-sm group-hover:text-[var(--accent)] transition-colors">
+                        <p className="font-semibold break-words text-[var(--text-primary)] text-sm group-hover:text-[var(--accent)] transition-colors">
                           {client.legal_name || client.short_name}
                         </p>
-                        <p className="text-xs text-[var(--text-tertiary)] font-medium font-mono">NIF: {client.nif || "N/A"}</p>
+                        <p className="text-xs text-[var(--text-tertiary)] tabular-nums">NIF {client.nif || "—"}</p>
                       </div>
                     </div>
                     
-                    <div className="tms-billing-count text-center flex flex-col items-center justify-center gap-1">
+                    <div className="tms-billing-count flex flex-col gap-1 text-[11px]">
                       {shipments.length > 0 && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[rgba(18,138,71,0.15)] text-[11px] font-bold font-mono">
-                          {activeCount} / {shipments.length} envios novos
+                        <span className="inline-flex w-fit items-center rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)] tabular-nums">
+                          {activeCount === shipments.length ? `${shipments.length} ${shipments.length === 1 ? "envio" : "envios"}` : `${activeCount} de ${shipments.length} envios`}
                         </span>
                       )}
                       {clientUnpaid.length > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--status-warning-soft)] border border-[rgba(217,119,6,0.2)] text-[var(--status-warning)] text-[11px] font-bold font-mono">
-                          <AlertCircle aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--status-warning)] shrink-0" />
-                          {clientUnpaid.length} fatura(s) a aguardar recibo
+                        <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--status-warning-soft)] px-2 py-0.5 font-medium text-[var(--status-warning)]">
+                          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-warning)]" />
+                          {clientUnpaid.length} {clientUnpaid.length === 1 ? "fatura por liquidar" : "faturas por liquidar"}
                         </span>
                       )}
                     </div>
@@ -543,28 +550,28 @@ export default function ContasCorrenteClient({
                     <div className="tms-billing-total text-right">
                       {shipments.length > 0 ? (
                         <>
-                          <p className="font-black text-[var(--text-primary)] font-mono text-sm">
-                            {totalValue.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
+                          <p className="font-semibold text-[var(--text-primary)] text-sm tabular-nums">
+                            {totalValue.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
                           </p>
                           {clientUnpaid.length > 0 && (
-                            <p className="text-[10px] text-[var(--status-warning)] font-bold font-mono mt-0.5">
-                              +{unpaidTotal.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ aguarda recibo
+                            <p className="text-[11px] font-medium text-[var(--status-warning)] tabular-nums mt-0.5">
+                              + {unpaidTotal.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € por liquidar
                             </p>
                           )}
                         </>
                       ) : (
                         <>
-                          <p className="font-black text-[var(--status-warning)] font-mono text-sm">
-                            {unpaidTotal.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
+                          <p className="font-semibold text-[var(--status-warning)] text-sm tabular-nums">
+                            {unpaidTotal.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
                           </p>
-                          <p className="text-[10px] text-[var(--status-warning)] font-bold uppercase tracking-wider mt-0.5">
-                            Aguardando Recibo
+                          <p className="text-[11px] font-medium text-[var(--status-warning)] mt-0.5">
+                            por liquidar
                           </p>
                         </>
                       )}
                     </div>
                     
-                    <div className="tms-billing-actions flex items-center justify-end gap-2">
+                    <div className="tms-billing-actions flex flex-nowrap items-center justify-end gap-2">
                       {shipments.length > 0 ? (
                         <>
                           <button
@@ -768,7 +775,7 @@ export default function ContasCorrenteClient({
                                   <span>•</span>
                                   <span>{stmt.shipments_count || stmt.shipment_ids?.length || 0} envios</span>
                                   <span>•</span>
-                                  <span className="text-[var(--status-warning)] font-bold">Aguardando Recibo</span>
+                                  <span className="text-[var(--status-warning)] font-bold">{isPartiallyPaid(stmt) ? `Parcial · ${paidPercent(stmt)}% pago · ${invoiceReceipts(stmt).length} recibo(s)` : 'Aguardando Recibo'}</span>
                                 </p>
                               </div>
                               <div className="flex items-center gap-3">
@@ -948,6 +955,11 @@ export default function ContasCorrenteClient({
                                     <CheckCircle2 aria-hidden="true" strokeWidth={1.75} className="w-4 h-4" />
                                     Paga
                                   </span>
+                                ) : isPartiallyPaid(stmt) ? (
+                                  <span className="inline-flex flex-col gap-1 px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider" title={`Recebido ${invoiceReceipts(stmt).reduce((sum, r) => sum + Number(r.amount), 0).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })} de ${Number(stmt.invoice_gross || 0).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })} (com IVA)`}>
+                                    Parcial · {paidPercent(stmt)}% pago
+                                    <span aria-hidden="true" className="block h-1 w-full overflow-hidden rounded bg-[var(--surface-muted)]"><span className="block h-full bg-[var(--accent)]" style={{ width: `${paidPercent(stmt)}%` }} /></span>
+                                  </span>
                                 ) : (stmt.moloni_document_pdf || stmt.moloni_document_id) ? (
                                   <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--status-warning-soft)] text-[var(--status-warning)] border border-[rgba(217,119,6,0.2)] text-[10px] font-bold uppercase tracking-wider">
                                     <AlertCircle aria-hidden="true" strokeWidth={1.75} className="w-4 h-4" />
@@ -1090,7 +1102,21 @@ export default function ContasCorrenteClient({
 
                                       <div className="h-px bg-[var(--border-subtle)] my-1 mx-2" />
 
-                                      {stmt.moloni_receipt_pdf ? (
+                                      {invoiceReceipts(stmt).length > 0 && (
+                                        <div className="px-3.5 py-2 text-xs">
+                                          <p className="mb-1 font-bold text-[var(--text-secondary)]">Recibos ({invoiceReceipts(stmt).length})</p>
+                                          <ul className="space-y-1">
+                                            {invoiceReceipts(stmt).map(r => (
+                                              <li key={r.receipt_id} className="flex items-center justify-between gap-3">
+                                                <span className="tabular-nums text-[var(--text-primary)]">{r.number || `Recibo #${r.receipt_id}`} · {r.date.split("-").reverse().join("/")} · {Number(r.amount).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })}</span>
+                                                {r.pdf ? <a href={r.pdf} target="_blank" rel="noreferrer" className="font-bold text-[var(--accent)] underline">Descarregar</a> : <span className="text-[var(--text-tertiary)]">Sem PDF</span>}
+                                              </li>
+                                            ))}
+                                          </ul>
+                                          {isPartiallyPaid(stmt) && <p className="mt-1 text-[var(--text-secondary)]">Em dívida: {Number(stmt.outstanding_value ?? 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ s/ IVA ({100 - (paidPercent(stmt) || 0)}%)</p>}
+                                        </div>
+                                      )}
+                                      {invoiceReceipts(stmt).length > 0 && isInvoicePaid(stmt) ? null : stmt.moloni_receipt_pdf ? (
                                         <a
                                           href={stmt.moloni_receipt_pdf}
                                           target="_blank"
@@ -1110,7 +1136,7 @@ export default function ContasCorrenteClient({
                                           className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-bold text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
                                         >
                                           <ReceiptText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--accent)]" />
-                                          Emitir Recibo
+                                          {isPartiallyPaid(stmt) ? 'Emitir outro recibo' : 'Emitir Recibo'}
                                         </button>
                                       ) : (
                                         <div className="flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-[var(--text-tertiary)] cursor-not-allowed opacity-60" title="O recibo estará disponível após a fatura ser emitida">
@@ -1331,13 +1357,8 @@ export default function ContasCorrenteClient({
 
             {/* Body */}
             <div className="px-6 py-5 space-y-4">
-              {/* Valor */}
-              <div className="rounded-xl px-4 py-3 flex items-center justify-between" style={{ background: 'var(--accent-soft)', border: '1px solid rgba(18,138,71,0.15)' }}>
-                <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Valor a receber</span>
-                <span className="text-base font-bold" style={{ color: 'var(--accent)' }}>
-                  {Number(receiptModalStmt.receipt_amount ?? receiptModalStmt.total_value ?? 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
-                </span>
-              </div>
+              {/* Valor: what was received now; less than owed = partial receipt */}
+              <ReceiptAmountField key={String(receiptModalStmt.moloni_document_id)} moloniDocumentId={String(receiptModalStmt.moloni_document_id)} onChange={setReceiptAmount} />
 
               {/* Data de emissão */}
               <div>
@@ -1399,7 +1420,7 @@ export default function ContasCorrenteClient({
               </button>
               <button
                 onClick={handleConfirmReceipt}
-                disabled={isLoading || !receiptDate}
+                disabled={isLoading || !receiptDate || receiptAmount === null}
                 className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40"
                 style={{ background: 'var(--accent)', color: '#fff' }}
               >

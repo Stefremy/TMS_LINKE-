@@ -1,7 +1,8 @@
 export type InvoiceKind = 'billing_statement' | 'custom_invoice'
 export interface CreditSource { id: string; kind: InvoiceKind }
 export interface CreditLine { id: number; productId: number; name: string; summary: string; availableQty: number; price: number; discount: number; exemptionReason: string; taxes: { tax_id: number; value: number; order: number; cumulative: number }[] }
-export interface CreditSelection { id: number; qty: number }
+/** `price`: reduced unit price (credit by percentage or value); never above the invoice line price. Omitted = original price. */
+export interface CreditSelection { id: number; qty: number; price?: number }
 export interface CreditPreview { source: CreditSource; clientName: string; invoiceNumber: string; lines: CreditLine[] }
 export type CreditState = 'preparing' | 'creating' | 'draft' | 'closing' | 'issued' | 'cancelling' | 'cancelled' | 'review_required'
 export interface CreditNote {

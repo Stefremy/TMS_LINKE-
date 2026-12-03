@@ -18,7 +18,7 @@ function invoiceHarness({rejectInvoice=null,failInvoice=false,failPdf=false,conn
     return { data: null, error: failPriceClaim ? { message: 'Shipment prices changed' } : null }
   }
   class Rejected extends Error {}
-  let issued = 0, lastInvoicePayload, lastReceiptPayload, lastCustomerPayload
+  let issued = 0, lastInvoicePayload, lastReceiptPayload, lastCustomerPayload, nextReceipt = 321
   const load = createLoader({
     'node:crypto':require('node:crypto'),
     '@/lib/supabase/server':{createAdminClient:()=>db.createAdminClient()},
@@ -32,12 +32,12 @@ function invoiceHarness({rejectInvoice=null,failInvoice=false,failPdf=false,conn
     '@/lib/moloni/moloni-client':{MoloniRejectedError:Rejected,MoloniClient:class {
       async request(endpoint,payload){
         assert.equal(endpoint,'documents/getOne')
-        if(payload.document_id===321)return{document_id:321,company_id:42,status:1,customer_id:lastReceiptPayload.customerId,
+        if(payload.document_id>=321&&payload.document_id<nextReceipt)return{document_id:payload.document_id,company_id:42,status:1,customer_id:lastReceiptPayload.customerId,
           document_type:{saft_code:'RE'},notes:lastReceiptPayload.notes,net_value:lastReceiptPayload.value,
           associated_documents:[{associated_id:123,value:lastReceiptPayload.value}]}
         return {document_type:{saft_code:'FT'},taxes_value:2.3,...fiscalDocument}
       }
-      async createReceipt(payload){lastReceiptPayload=payload;return {document_id:321}}
+      async createReceipt(payload){lastReceiptPayload=payload;return {document_id:nextReceipt++}}
       async getCustomerByVat(){return {customer_id:1}}
       async updateCustomer(id,payload){lastCustomerPayload=payload;if(failAddressSync)throw Error("Fiscal address sync failed")}
       async getTaxId(){return 1}
@@ -217,7 +217,7 @@ test('Each mounted invoice button owns its loading state, from either row and af
   const render=()=>renderNode(jsx(Component,props))
   const flatten=node=>Array.isArray(node)?node.flatMap(flatten):node&&typeof node==='object'?[node,...flatten(node.props?.children)]:[]
   const text=node=>Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?text(node.props?.children):String(node??'')
-  const buttons=()=>flatten(render()).filter(n=>n.type==='button'&&/Emitir Fatura Moloni|A emitir\.\.\./.test(text(n)))
+  const buttons=()=>flatten(render()).filter(n=>n.type==='button'&&/Emitir fatura|A emitir…/.test(text(n)))
   const oldConfirm=global.confirm,oldAlert=global.alert
   global.confirm=()=>true;global.alert=msg=>alerts.push(msg)
   try{
@@ -225,7 +225,7 @@ test('Each mounted invoice button owns its loading state, from either row and af
       const pending=buttons()[selected].props.onClick({stopPropagation(){}})
       await new Promise(resolve=>setImmediate(resolve))
       const active=buttons()
-      assert.deepEqual(active.map(text),selected===0?['A emitir...','Emitir Fatura Moloni']:['Emitir Fatura Moloni','A emitir...'])
+      assert.deepEqual(active.map(text),selected===0?['A emitir…','Emitir fatura']:['Emitir fatura','A emitir…'])
       assert.deepEqual(active.map(b=>b.props['aria-busy']),[selected===0,selected===1])
       const before=calls.length
       await active[1-selected].props.onClick({stopPropagation(){}})
@@ -233,7 +233,7 @@ test('Each mounted invoice button owns its loading state, from either row and af
       if(selected===0)resolveAction({success:false,error:'Sessão expirada'})
       else rejectAction(new Error('Network unavailable'))
       await pending
-      assert.deepEqual(buttons().map(text),['Emitir Fatura Moloni','Emitir Fatura Moloni'])
+      assert.deepEqual(buttons().map(text),['Emitir fatura','Emitir fatura'])
       assert.deepEqual(buttons().map(b=>b.props['aria-busy']),[false,false])
     }
     assert.match(alerts[0],/Sessão expirada/)
@@ -327,6 +327,37 @@ test('receipts after credit notes use the authoritative Moloni remainder, includ
     const result=mode==='statement'?await action.emitMoloniReceiptForStatementAction('credit-statement'):await action.emitReceiptAction('credit-statement',CLIENT,123,100)
     assert.equal(result.success,true);assert.equal(h.lastReceiptPayload.value,9.84);assert.equal(h.lastReceiptPayload.customerId,7)
   }
+})
+test('a partial receipt leaves the rest owed, and further receipts settle the invoice',async()=>{
+  const row={id:'0b8c7d2e-1111-4a4a-9b9b-000000000010',tenant_id:TENANT,action:'billing_statement',details:{id:'part-statement',client_id:CLIENT,moloni_document_id:123,total_value:10}}
+  const fiscal={document_id:123,company_id:42,status:1,customer_id:7,net_value:12.3,reconciled_value:0}
+  const h=invoiceHarness({existing:[row],fiscalDocument:fiscal})
+  const action=h.load('app/actions/moloni.ts')
+  const first=await action.emitMoloniReceiptForStatementAction('part-statement',{amount:5})
+  assert.equal(first.success,true,first.error);assert.equal(h.lastReceiptPayload.value,5)
+  assert.equal(first.settled,false);assert.equal(first.remaining,7.3)
+  assert.equal(row.details.status,'partial');assert.equal(row.details.moloni_receipt_id,undefined)
+  assert.deepEqual(row.details.receipts.map(r=>[r.receipt_id,r.amount]),[[321,5]])
+  // 10 € before VAT, 5 of 12,30 € received: 5,93 € before VAT still owed (used by the credit limit).
+  assert.equal(row.details.outstanding_value,5.93)
+  fiscal.reconciled_value=5
+  const second=await action.emitMoloniReceiptForStatementAction('part-statement',{amount:3})
+  assert.equal(second.success,true,second.error);assert.equal(second.remaining,4.3);assert.equal(row.details.status,'partial')
+  fiscal.reconciled_value=8
+  const last=await action.emitMoloniReceiptForStatementAction('part-statement')
+  assert.equal(last.success,true,last.error);assert.equal(h.lastReceiptPayload.value,4.3);assert.equal(last.settled,true)
+  assert.equal(row.details.status,'paid');assert.equal(row.details.moloni_receipt_id,323)
+  assert.deepEqual(row.details.receipts.map(r=>[r.receipt_id,r.amount]),[[321,5],[322,3],[323,4.3]])
+})
+test('a receipt above what is still owed in Moloni is refused before anything is issued',async()=>{
+  const row={id:'0b8c7d2e-1111-4a4a-9b9b-000000000011',tenant_id:TENANT,action:'billing_statement',details:{id:'over-statement',client_id:CLIENT,moloni_document_id:123,total_value:10}}
+  const h=invoiceHarness({existing:[row],fiscalDocument:{document_id:123,company_id:42,status:1,customer_id:7,net_value:12.3,reconciled_value:5}})
+  const action=h.load('app/actions/moloni.ts')
+  for(const amount of [7.31,0,-1]){
+    const result=await action.emitMoloniReceiptForStatementAction('over-statement',{amount})
+    assert.equal(result.success,false);assert.match(result.error,/Valor do recibo inválido/)
+  }
+  assert.equal(h.lastReceiptPayload,undefined);assert.equal(row.details.status,undefined)
 })
 test('a credit-note operation awaiting confirmation prevents a new receipt',async()=>{
   const h=invoiceHarness({existing:[{id:'credit-statement',tenant_id:TENANT,action:'billing_statement',details:{id:'credit-statement',client_id:CLIENT,moloni_document_id:123,total_value:10}},

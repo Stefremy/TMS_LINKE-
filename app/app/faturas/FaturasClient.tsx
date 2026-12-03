@@ -1,5 +1,6 @@
 "use client"
 import type { BillingStatement } from "@/lib/billing/types"
+import { invoiceReceipts, isPartiallyPaid, paidPercent } from "@/lib/billing/partial-payments"
 
 import * as React from "react"
 import type {CreditNoteDto} from "@/lib/billing/credit-notes/service"
@@ -122,6 +123,10 @@ export default function FaturasClient({
                               <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
                                 Paga
                               </span>
+                            ) : isPartiallyPaid(stmt) ? (
+                              <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded-md">
+                                Parcial · {paidPercent(stmt)}% pago
+                              </span>
                             ) : (
                               <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md">
                                 Pendente
@@ -183,8 +188,18 @@ export default function FaturasClient({
                                   </a>
                                 )}
 
-                                {/* Recibo */}
-                                {stmt.moloni_receipt_pdf ? (
+                                {/* Recibos: one per payment received, partial ones included */}
+                                {invoiceReceipts(stmt).length > 0 ? (
+                                  <div className="px-4 py-2 text-xs" onClick={(e) => e.stopPropagation()}>
+                                    <p className="mb-1 font-bold text-slate-500">Recibos ({invoiceReceipts(stmt).length})</p>
+                                    {invoiceReceipts(stmt).map(r => (
+                                      <div key={r.receipt_id} className="flex items-center justify-between gap-3 py-0.5">
+                                        <span className="tabular-nums text-slate-700">{r.number || "Recibo"} · {r.date.split("-").reverse().join("/")} · {Number(r.amount).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })}</span>
+                                        {r.pdf && <a href={r.pdf} target="_blank" rel="noreferrer" className="font-bold text-indigo-700 underline">Descarregar</a>}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : stmt.moloni_receipt_pdf ? (
                                   <a 
                                     href={stmt.moloni_receipt_pdf}
                                     target="_blank" 

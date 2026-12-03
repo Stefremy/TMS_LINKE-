@@ -110,6 +110,35 @@ test('original zero-rate taxes and exemption reason are preserved rather than re
  const products=selectedCreditProducts(availableCreditLines({products:[p]},[p]),[{id:101,qty:1}],10)
  assert.equal(products[0].taxes[0].value,0);assert.equal(products[0].exemption_reason,'M01')
 })
+test('a credit above what is still owed (after a partial receipt) is refused before anything is sent to Moloni',async()=>{
+ // Invoice 12,30 € with 9,00 € already received: 3,30 € still owed; one 5 € line with VAT is 6,15 €.
+ const h=harness({invoice:{reconciled_value:9}})
+ await assert.rejects(h.actions.prepareCreditNoteAction(source,OP,[{id:101,qty:1}],'Crédito acima da dívida'),/excede o valor ainda em dívida/)
+ assert.equal(h.calls.some(c=>c.endpoint==='creditNotes/insert'),false)
+ // Half the price fits (3,08 € ≤ 3,30 €).
+ const draft=await h.actions.prepareCreditNoteAction(source,'55555555-5555-4555-8555-555555555556',[{id:101,qty:1,price:2.5}],'Desconto parcial')
+ assert.equal(draft.state,'draft');assert.equal(h.calls.filter(c=>c.endpoint==='creditNotes/insert').at(-1).payload.products[0].price,2.5)
+})
+test('credit by percentage or value reduces the price of the chosen lines, never above the invoice price',()=>{
+ const {availableCreditLines,selectedCreditProducts,adjustedCreditSelections,creditLineGross}=createLoader({})('lib/billing/credit-notes/products.ts')
+ const vat=[{tax_id:1,value:23,order:1,cumulative:0}]
+ const a={...line,document_product_id:101,qty:1,price:100,taxes:vat},b={...line,document_product_id:102,qty:2,price:30,taxes:vat}
+ const lines=availableCreditLines({products:[a,b]},[a,b])
+ // 10%: each chosen line in full quantity at 10% of its price.
+ assert.deepEqual(adjustedCreditSelections(lines,[101,102],{kind:'percent',amount:10}),[{id:101,qty:1,price:10},{id:102,qty:2,price:3}])
+ // 49,20 € with VAT over 196,80 € with VAT = 25%.
+ const byValue=adjustedCreditSelections(lines,[101,102],{kind:'value',amount:49.2})
+ assert.deepEqual(byValue,[{id:101,qty:1,price:25},{id:102,qty:2,price:7.5}])
+ assert.equal(Math.round(byValue.reduce((sum,s)=>sum+creditLineGross(lines.find(l=>l.id===s.id),s.qty,s.price),0)*100),4920)
+ // Only the chosen lines are credited.
+ assert.deepEqual(adjustedCreditSelections(lines,[102],{kind:'percent',amount:50}),[{id:102,qty:2,price:15}])
+ for(const bad of [{kind:'percent',amount:0},{kind:'percent',amount:101},{kind:'value',amount:500},{kind:'value',amount:NaN}])
+  assert.throws(()=>adjustedCreditSelections(lines,[101],bad))
+ assert.throws(()=>adjustedCreditSelections(lines,[],{kind:'percent',amount:10}),/Selecione/)
+ // The server refuses a price above the invoice line, even if the browser sends one.
+ assert.equal(selectedCreditProducts(lines,[{id:101,qty:1,price:10}],9)[0].price,10)
+ for(const price of [100.01,0,-1,0.00001]) assert.throws(()=>selectedCreditProducts(lines,[{id:101,qty:1,price}],9),/Preço a creditar inválido/)
+})
 test('clients, anonymous users and employees without finance permission cannot preview or mutate credit notes',async()=>{
  for(const ctx of [null,{user:{id:'client'},role:'client',tenant_id:TENANT,client_id:CLIENT,permissions:[]},{user:{id:'staff'},role:'employee',tenant_id:TENANT,permissions:[]}]){
   const h=harness();h.setContext(ctx)

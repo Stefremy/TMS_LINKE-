@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AuthContext } from '@/lib/auth/context'
 import { getMoloniConnectionForDocument, moloniClientFor } from '@/lib/moloni/connection'
 import { CreditNoteError, amount, positiveId, record, availableCreditLines, selectedCreditProducts } from './products'
-import type { CreditNote, CreditSource, CreditSelection, CreditState } from './types'
+import { creditMoney, type CreditNote, type CreditSource, type CreditSelection, type CreditState } from './types'
 import { lisbonDate } from '@/lib/billing/recurring-periods'
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -111,6 +111,11 @@ export async function prepareCredit(db:SupabaseClient,ctx:AuthContext,source:Cre
   const info=await creditInvoice(db,ctx.tenant_id,source)
   const products=selectedCreditProducts(info.lines,selections,info.documentId)
   if (!products.length) throw new CreditNoteError('A fatura não tem linhas disponíveis para crédito.')
+  // Moloni refuses a credit above what is still owed (partial receipts and earlier credits included); refuse here,
+  // before the insert, instead of leaving the operation to be confirmed in Moloni.
+  const owed = Math.round((amount(info.invoice.net_value) - amount(info.invoice.reconciled_value ?? 0)) * 100)
+  const estimate = Math.round(products.reduce((sum, p) => sum + p.qty * p.price * (1 - p.discount / 100) * (1 + p.taxes.reduce((t, x) => t + x.value, 0) / 100), 0) * 100)
+  if (estimate > owed + 2) throw new CreditNoteError(`O crédito (≈ ${creditMoney(estimate / 100)} com IVA) excede o valor ainda em dívida nesta fatura (${creditMoney(owed / 100)}). Reduza o valor ou as linhas.`)
   const series=positiveId(info.invoice.document_set_id),customer=positiveId(info.invoice.customer_id)
   const reference=`TMS-NC-${id}`
   const payload={date:lisbonDate(),document_set_id:series,customer_id:customer,status:0,our_reference:reference,

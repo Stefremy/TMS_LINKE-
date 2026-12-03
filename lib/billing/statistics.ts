@@ -1,3 +1,5 @@
+import { paidShareCents } from "./partial-payments"
+
 export interface BillingLog {
   id: string
   action: string
@@ -13,7 +15,7 @@ export type InvoiceState = "paid" | "open" | "overdue" | "credited"
 export interface StatisticsInvoice {
   id: string; reference: string; clientKey: string; clientName: string; clientVat: string
   kind: "transport" | "custom"; issuedDate: string; dueDate: string | null
-  creditedCents?: number; amountCents: number | null; paid: boolean; state: InvoiceState; pdfUrl: string | null; receiptNeedsReview: boolean
+  creditedCents?: number; paidCents?: number; amountCents: number | null; paid: boolean; state: InvoiceState; pdfUrl: string | null; receiptNeedsReview: boolean
 }
 export interface BillingStatisticsData {
   invoices: StatisticsInvoice[]; today: string; updatedAt: string
@@ -128,9 +130,10 @@ export function normalizeBillingStatistics(logs: BillingLog[], clients: BillingS
     const receiptNeedsReview = !confirmedPaid && receiptMatchesInvoice(receipt, text(d.moloni_document_pdf), id)
     const paid = confirmedPaid || Boolean(receipt && !receiptNeedsReview)
     const creditedCents = creditsByInvoice.get(creditKey(log.action, log.id, clientId, id)) || 0
+    const paidCents = amountCents === null ? 0 : paidShareCents(d, amountCents)
     if (amountCents !== null && creditedCents > amountCents + 1) throw new Error('As notas de crédito excedem o valor original da fatura.')
     const credited = creditedCents > 0 && amountCents !== null && creditedCents >= amountCents
-    invoices.push({ id, creditedCents, reference: text(d.moloni_document_number) || text(d.invoice_number) || text(d.statement_number) || `Moloni #${id}`,
+    invoices.push({ id, creditedCents, paidCents, reference: text(d.moloni_document_number) || text(d.invoice_number) || text(d.statement_number) || `Moloni #${id}`,
       clientKey, clientName: name, clientVat: vat, kind: log.action === "custom_invoice" ? "custom" : "transport",
       issuedDate, dueDate, amountCents, paid, state: paid ? "paid" : credited ? "credited" : dueDate && dueDate < today ? "overdue" : "open",
       pdfUrl: pdfUrl(d.moloni_document_pdf), receiptNeedsReview })
@@ -145,7 +148,7 @@ export function filterStatisticsInvoices(invoices: StatisticsInvoice[], filters:
 }
 
 export function invoiceOutstandingCents(invoice: StatisticsInvoice): number | null {
-  return invoice.amountCents === null ? null : invoice.paid ? 0 : Math.max(0, invoice.amountCents - (invoice.creditedCents || 0))
+  return invoice.amountCents === null ? null : invoice.paid ? 0 : Math.max(0, invoice.amountCents - (invoice.creditedCents || 0) - (invoice.paidCents || 0))
 }
 
 export function summarizeBillingStatistics(invoices: StatisticsInvoice[], today: string, start: string, end: string) {
@@ -174,7 +177,10 @@ export function summarizeBillingStatistics(invoices: StatisticsInvoice[], today:
     if (invoice.amountCents === null) { totals.missingAmounts++; group.missing++; if (month) month.missing++; continue }
     const amount = invoice.amountCents
     totals.billed += amount; group.billed += amount
-    if (invoice.paid) { totals.paid += amount; group.paid += amount }
+    // Partial receipts count as paid, so billed = paid + open still holds.
+    const received = invoice.paid ? amount : invoice.paidCents || 0
+    totals.paid += received; group.paid += received
+    if (invoice.paid) { /* settled */ }
     else if (invoiceOutstandingCents(invoice)! > 0) {
       const outstanding = invoiceOutstandingCents(invoice)!
       totals.open += outstanding; group.open += outstanding
@@ -183,7 +189,7 @@ export function summarizeBillingStatistics(invoices: StatisticsInvoice[], today:
       const bucket = aging[days === null ? 4 : days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : 3]
       bucket.amount += outstanding; bucket.count++
     }
-    if (month) { month.billed += amount; month.known++; if (invoice.paid) month.paid += amount }
+    if (month) { month.billed += amount; month.known++; month.paid += received }
   }
   return { totals, aging, clients: [...groups.values()].sort((a, b) => b.open - a.open || b.billed - a.billed || a.name.localeCompare(b.name, "pt-PT")), months: [...months.values()] }
 }

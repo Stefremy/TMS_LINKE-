@@ -11,6 +11,7 @@ import { buildBillingPlanning, countdownLabel, filterBillingPlanning, outstandin
 import { getInvoiceTotalsWithVatAction } from '@/app/actions/moloni'
 import { saftReminder, saftMonthLabel } from '@/lib/billing/saft-reminder'
 import { markSaftSentAction, type SaftSentRecord } from '@/app/actions/saft'
+import { DocumentArchive } from './DocumentArchive'
 
 export function BillingPlanningPanel({ statistics, statisticsError, recurring, accountantEmail, saftHistory = [] }: {
   statistics: BillingStatisticsData | null; statisticsError?: string; recurring: RecurringPreview; accountantEmail?: string; saftHistory?: SaftSentRecord[]
@@ -113,6 +114,7 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring, a
           <td className="py-1 pr-2">{r.sentBy}</td><td className="py-1">{r.email || '—'}</td>
         </tr>)}</tbody></table>
     </details>}
+    <DocumentArchive today={today} />
     {statisticsError && <p role="alert" className="px-3 py-2 text-[11px] text-[#9F433B]">{statisticsError}</p>}
     {!recurring.ready && <p role="alert" className="px-3 py-2 text-[11px] text-[#936A32]">Não foi possível calcular os próximos dias de faturação. {recurring.error}</p>}
     <AnimatedDisclosure open={open} id="billing-planning-details">

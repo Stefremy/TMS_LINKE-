@@ -13,6 +13,10 @@
       "schedule": "0 4 * * *"
     },
     {
+      "path": "/api/cron/document-archive",
+      "schedule": "30 4 * * *"
+    },
+    {
       "path": "/api/cron/auto-notificacao-envio",
       "schedule": "30 8,9 * * 1-5"
     },

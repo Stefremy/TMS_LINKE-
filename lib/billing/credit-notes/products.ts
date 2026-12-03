@@ -46,14 +46,36 @@ export function selectedCreditProducts(lines: CreditLine[], selections: CreditSe
     if (!selection || typeof selection.id !== 'number' || typeof selection.qty !== 'number') throw new CreditNoteError('Seleção inválida.')
     const line=lines.find(p=>p.id===selection.id),qty=selection.qty
     if (!line || seen.has(selection.id) || !Number.isFinite(qty) || qty<=0 || qty>line.availableQty || Math.abs(qty*1e6-Math.round(qty*1e6))>1e-5) throw new CreditNoteError('Quantidade a creditar inválida ou superior à disponível.')
+    // Moloni allows a credit price below, never above, the invoice line price (credit by percentage or value).
+    const price=selection.price===undefined?line.price:selection.price
+    if (typeof price!=='number' || !Number.isFinite(price) || price<=0 || price>line.price || Math.abs(price*1e4-Math.round(price*1e4))>1e-6) throw new CreditNoteError('Preço a creditar inválido ou superior ao da fatura.')
     seen.add(selection.id)
-    return {product_id:line.productId,related_id:line.id,origin_id:documentId,name:line.name,summary:line.summary,qty,price:line.price,discount:line.discount,exemption_reason:line.exemptionReason,taxes:line.taxes,has_stock:0}
+    return {product_id:line.productId,related_id:line.id,origin_id:documentId,name:line.name,summary:line.summary,qty,price,discount:line.discount,exemption_reason:line.exemptionReason,taxes:line.taxes,has_stock:0}
   })
   if (Math.round(products.reduce((sum,p)=>sum+p.qty*p.price*(1-p.discount/100),0)*100)<=0) throw new CreditNoteError('O valor a creditar deve ser superior a zero.')
   return products
 }
 
 /** Moloni reports gross totals and reconciliations; never infer a receipt from TMS net values. */
+/** Approximate gross (VAT included) of crediting `qty` of a line at `price`; Moloni's draft holds the exact figure. */
+export function creditLineGross(line: CreditLine, qty: number, price = line.price) {
+  const rate = line.taxes.reduce((sum, t) => sum + t.value, 0) / 100
+  return qty * price * (1 - line.discount / 100) * (1 + rate)
+}
+/**
+ * Credit by percentage (`percent`, 0–100) or by a gross value (`value`, VAT included) over the chosen lines:
+ * every chosen line is credited in full quantity at a proportionally reduced unit price (4 decimals).
+ */
+export function adjustedCreditSelections(lines: CreditLine[], ids: number[], mode: { kind: 'percent' | 'value'; amount: number }): CreditSelection[] {
+  const chosen = lines.filter(line => ids.includes(line.id))
+  if (!chosen.length) throw new CreditNoteError('Selecione pelo menos uma linha a creditar.')
+  const full = chosen.reduce((sum, line) => sum + creditLineGross(line, line.availableQty), 0)
+  const factor = mode.kind === 'percent' ? mode.amount / 100 : mode.amount / full
+  if (!Number.isFinite(factor) || factor <= 0 || factor > 1 + 1e-9) {
+    throw new CreditNoteError(mode.kind === 'percent' ? 'Indique uma percentagem entre 0 e 100.' : `Indique um valor entre 0,01 € e ${full.toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' })} (total das linhas selecionadas).`)
+  }
+  return chosen.map(line => ({ id: line.id, qty: line.availableQty, price: Math.min(line.price, Math.round(line.price * Math.min(factor, 1) * 1e4) / 1e4) }))
+}
 export function creditInvoicePayment(value: unknown, company: string, documentId: number) {
   const doc = record(value)
   if (positiveId(doc.document_id) !== documentId || String(doc.company_id) !== company || Number(doc.status) !== 1) throw new CreditNoteError('Não foi possível confirmar a fatura nesta empresa Moloni.')

@@ -1121,7 +1121,7 @@ export async function getMoloniPaymentMethodsAction() {
 
 export async function emitMoloniReceiptForStatementAction(
   statementId: string,
-  opts?: { date?: string; paymentMethodId?: number; notes?: string }
+  opts?: { date?: string; paymentMethodId?: number; notes?: string; amount?: number }
 ) {
   const ctx = await requireEmployee("Faturação & Contas Correntes")
   try {
@@ -1138,7 +1138,7 @@ export async function emitMoloniReceiptForStatementAction(
 /** Liquida uma fatura personalizada (serviços extra), mesmo de quem não é cliente de logística. */
 export async function emitCustomInvoiceReceiptAction(
   invoiceId: string,
-  opts?: { date?: string; paymentMethodId?: number; notes?: string }
+  opts?: { date?: string; paymentMethodId?: number; notes?: string; amount?: number }
 ) {
   const ctx = await requireEmployee("Faturação & Contas Correntes")
   try {
@@ -1360,8 +1360,12 @@ export async function sendStatementReceiptEmailAction(statementIdOrNumber: strin
     const match = (logs || []).find((l) => l.id === statementIdOrNumber || l.details?.id === statementIdOrNumber || l.details?.statement_number === statementIdOrNumber)
     const stmt = match?.details
     if (!stmt) throw new Error("Extrato não encontrado.")
-    const receiptId = Number(stmt.moloni_receipt_id)
+    // The newest receipt: the settling one, or the latest partial payment.
+    const { invoiceReceipts } = await import("@/lib/billing/partial-payments")
+    const lastReceipt = invoiceReceipts(stmt).at(-1)
+    const receiptId = Number(lastReceipt?.receipt_id || stmt.moloni_receipt_id)
     if (!(receiptId > 0)) throw new Error("Recibo ainda não emitido.")
+    const partial = Boolean(lastReceipt) && stmt.status !== "paid" && !stmt.moloni_receipt_id
 
     const client = (await getClientesAction()).find((c) => c.id === stmt.client_id)
     const targetEmail = (client?.billing_email || client?.email || "").trim()
@@ -1370,7 +1374,7 @@ export async function sendStatementReceiptEmailAction(statementIdOrNumber: strin
     // Receipt is issued by the same Moloni company as its invoice; always ask for a fresh link.
     const issuer = await getMoloniClientForDocument(supabase, ctx.tenant_id, stmt)
     let pdfUrl: string | null = issuer ? await issuer.moloni.getDocumentPDFLink(receiptId).catch(() => null) : null
-    pdfUrl = pdfUrl || stmt.moloni_receipt_pdf || null
+    pdfUrl = pdfUrl || lastReceipt?.pdf || stmt.moloni_receipt_pdf || null
     if (pdfUrl?.includes("/downloads/?h=")) pdfUrl = pdfUrl.replace("/downloads/?h=", "/downloads/index.php?action=getDownload&h=") + `&d=${receiptId}&e=&i=1`
     if (!pdfUrl) throw new Error("PDF do recibo indisponível no Moloni.")
     const res = await fetch(pdfUrl, { cache: "no-store", signal: AbortSignal.timeout(30000) })
@@ -1384,7 +1388,8 @@ export async function sendStatementReceiptEmailAction(statementIdOrNumber: strin
     const sent = await sendEmail({
       to: targetEmail,
       subject: `Linke | Recibo da fatura ${invoiceNumber}`,
-      html: receiptEmailHtml({ clientName, invoiceNumber, statementNumber: stmt.statement_number }),
+      html: receiptEmailHtml({ clientName, invoiceNumber, statementNumber: stmt.statement_number,
+        ...(lastReceipt ? { amount: lastReceipt.amount, remaining: partial ? Number(stmt.remaining_gross || 0) : 0 } : {}) }),
       attachments: [{ filename: `Recibo_${invoiceNumber.replace(/[\/\\\s]/g, "_")}.pdf`, content: pdf }],
     })
     if (!sent.success) throw new Error(`Falha no envio de email: ${JSON.stringify(sent.error)}`)
@@ -1611,6 +1616,26 @@ export async function sendStatementInvoiceEmailAction(params: {
  * Read-only: each invoice's total with VAT exactly as issued in Moloni (cents), for the billing agenda.
  * At most one agenda page (10) per call; unknown or unreadable documents come back as null.
  */
+/** What the invoice totals and what is still owed, both VAT included, as Moloni has it now (receipts and credit notes made there included). */
+export async function getInvoicePaymentStatusAction(moloniDocumentId: string): Promise<{ gross: number; remaining: number } | { error: string }> {
+  const ctx = await requireEmployee("Faturação & Contas Correntes")
+  if (!/^[1-9]\d{0,12}$/.test(moloniDocumentId)) return { error: "Fatura inválida." }
+  const supabase = createAdminClient()
+  const { data } = await supabase.from("audit_log").select("details").eq("tenant_id", ctx.tenant_id)
+    .in("action", ["billing_statement", "custom_invoice"]).eq("details->>moloni_document_id", moloniDocumentId).limit(1).maybeSingle()
+  if (!data) return { error: "Fatura não encontrada nesta empresa." }
+  try {
+    const issuer = await getMoloniClientForDocument(supabase, ctx.tenant_id, data.details as Record<string, unknown>)
+    if (!issuer) return { error: "Sem ligação ao Moloni desta fatura." }
+    const doc = await issuer.moloni.request("documents/getOne", { document_id: Number(moloniDocumentId) })
+    const gross = Number(doc?.net_value), reconciled = Number(doc?.reconciled_value || 0)
+    if (!Number.isFinite(gross) || !Number.isFinite(reconciled)) return { error: "O Moloni não devolveu os valores da fatura." }
+    return { gross, remaining: Math.max(0, Math.round((gross - reconciled) * 100) / 100) }
+  } catch {
+    return { error: "Não foi possível consultar a fatura no Moloni." }
+  }
+}
+
 export async function getInvoiceTotalsWithVatAction(documentIds: string[]): Promise<Record<string, number | null>> {
   const ctx = await requireEmployee("Faturação & Contas Correntes")
   const ids = [...new Set(documentIds.filter(id => /^[1-9]\d{0,12}$/.test(id)))].slice(0, 10)

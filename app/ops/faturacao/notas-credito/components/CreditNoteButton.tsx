@@ -4,7 +4,11 @@ import {useRouter} from 'next/navigation'
 import {Undo2,X,Loader2,Download} from 'lucide-react'
 import {previewCreditNoteAction,prepareCreditNoteAction,confirmCreditNoteAction,cancelCreditNoteDraftAction,refreshCreditNoteAction} from '@/app/actions/credit-notes'
 import type {CreditNoteDto} from '@/lib/billing/credit-notes/service'
-import {creditMoney,CREDIT_STATE_LABELS,type CreditSource,type CreditPreview} from '@/lib/billing/credit-notes/types'
+import {creditMoney,CREDIT_STATE_LABELS,type CreditSource,type CreditPreview,type CreditSelection} from '@/lib/billing/credit-notes/types'
+import {adjustedCreditSelections,creditLineGross} from '@/lib/billing/credit-notes/products'
+import {parseAmountQuery} from '@/lib/billing/planning'
+
+type CreditMode='lines'|'percent'|'value'
 
 export function CreditNoteButton({source,resume,className,label}:{source:CreditSource;resume?:CreditNoteDto;className?:string;label?:string}) {
   const [open,setOpen]=useState(false)
@@ -25,6 +29,7 @@ export function CreditNoteDialog({source,initial,onClose}:{source:CreditSource;i
   const router=useRouter(),ref=useRef<HTMLDialogElement>(null)
   const [preview,setPreview]=useState<CreditPreview|null>(null),[note,setNote]=useState<CreditNoteDto|undefined>(initial)
   const [quantities,setQuantities]=useState<Record<string,string>>({}),[reason,setReason]=useState('')
+  const [mode,setMode]=useState<CreditMode>('lines'),[adjust,setAdjust]=useState(''),[chosen,setChosen]=useState<number[]>([])
   const [pending,setPending]=useState(true),[error,setError]=useState(''),[requestId]=useState(()=>initial?.id||crypto.randomUUID())
   useEffect(()=>{const dialog=ref.current;if(!dialog)return;const focus=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;dialog.showModal();document.body.style.overflow='hidden';return()=>{if(dialog.open)dialog.close();document.body.style.overflow=overflow;if(focus?.isConnected)focus.focus()}},[])
   const sourceId=source.id,sourceKind=source.kind,initialId=initial?.id
@@ -36,14 +41,21 @@ export function CreditNoteDialog({source,initial,onClose}:{source:CreditSource;i
   async function act(kind:'prepare'|'issue'|'cancel'|'refresh') {
     if(pending)return;setPending(true);setError('')
     try {
-      const result=kind==='prepare'?await prepareCreditNoteAction(source,requestId,Object.entries(quantities).filter(([,q])=>Number(q)>0).map(([id,q])=>({id:Number(id),qty:Number(q)})),reason)
+      const result=kind==='prepare'?await prepareCreditNoteAction(source,requestId,selections!,reason)
         :kind==='issue'?await confirmCreditNoteAction(note!.id):kind==='cancel'?await cancelCreditNoteDraftAction(note!.id):await refreshCreditNoteAction(note!.id)
       if(!result.success){setError(result.error);return}
       setNote(result.data);router.refresh()
     } catch(e){setError(e instanceof Error?e.message:'Não foi possível concluir. Consulte Notas de Crédito antes de repetir.')}
     finally{setPending(false)}
   }
-  const selected=Object.entries(quantities).some(([,q])=>Number(q)>0)
+  // Percentage/value: every chosen line in full quantity at a reduced price; Moloni's draft shows the exact totals.
+  const amount=mode==='percent'?Number(adjust.replace(',','.')):mode==='value'?(parseAmountQuery(adjust)?.cents??NaN)/100:0
+  let selections:CreditSelection[]|null=null,adjustError=''
+  if(mode==='lines')selections=Object.entries(quantities).filter(([,q])=>Number(q)>0).map(([id,q])=>({id:Number(id),qty:Number(q)}))
+  else if(preview&&chosen.length&&adjust.trim()){try{selections=adjustedCreditSelections(preview.lines,chosen,{kind:mode,amount})}catch(e){adjustError=e instanceof Error?e.message:'Valor inválido.'}}
+  const priced=(selections||[]).map(s=>({s,line:preview?.lines.find(l=>l.id===s.id)})).filter(x=>x.line)
+  const creditGross=priced.reduce((sum,{s,line})=>sum+creditLineGross(line!,s.qty,s.price),0)
+  const selected=Boolean(selections?.length)
   return <dialog ref={ref} aria-label="Nota de crédito" onCancel={e=>{e.preventDefault();if(!pending)onClose()}} onClick={e=>{e.stopPropagation();if(e.target===e.currentTarget&&!pending)onClose()}} className="tms-modal-overlay fixed inset-0 m-0 h-[100dvh] w-screen max-h-none max-w-none border-0 bg-black/55 backdrop-blur-xs hidden open:flex items-center justify-center">
     <div className="tms-modal-fit flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] text-[var(--text-primary)] shadow-xl">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-5 py-4"><div><h2 className="text-base font-semibold">Nota de crédito</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">{note?.invoice_number||preview?.invoiceNumber||'A consultar fatura'} · {note?.client_name||preview?.clientName}</p></div><button type="button" disabled={pending} onClick={onClose} aria-label="Fechar" className="rounded-md p-2 disabled:opacity-40"><X className="h-5 w-5" /></button></header>
@@ -51,8 +63,20 @@ export function CreditNoteDialog({source,initial,onClose}:{source:CreditSource;i
         {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {pending&&<p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />A processar no Moloni…</p>}
         {!note&&preview&&<>
+          <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><legend className="sr-only">Creditar por</legend><span className="font-medium">Creditar por</span>
+            {([['lines','Linhas e quantidades'],['percent','Percentagem'],['value','Valor']] as const).map(([key,label])=><label key={key} className="inline-flex items-center gap-1.5"><input type="radio" name="credit-mode" checked={mode===key} disabled={pending} onChange={()=>{setMode(key);setAdjust('');setChosen(preview.lines.map(l=>l.id))}} className="accent-[var(--accent)]" />{label}</label>)}
+          </fieldset>
+          {mode==='lines'?<>
           <p className="text-sm leading-6 text-[var(--text-secondary)]">Selecione as linhas e quantidades a creditar. Os preços, impostos e limites vêm da fatura original no Moloni.</p>
           <div className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)]">{preview.lines.map(line=><div key={line.id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center"><label className="flex min-w-0 flex-1 items-start gap-3"><input type="checkbox" checked={Number(quantities[line.id]||0)>0} disabled={pending} onChange={e=>setQuantities(q=>({...q,[line.id]:e.target.checked?String(line.availableQty):'0'}))} className="mt-1 accent-[var(--accent)]" /><span><span className="block text-sm font-medium">{line.name}</span><span className="mt-1 block text-xs text-[var(--text-secondary)]">{creditMoney(line.price)} / unidade · Disponível: {line.availableQty}{line.discount>0?` · Desconto original: ${line.discount}%`:''}</span></span></label><label className="shrink-0 text-xs text-[var(--text-secondary)]">Quantidade<input aria-label={`Quantidade a creditar: ${line.name}`} type="number" min="0" max={line.availableQty} step="0.000001" value={quantities[line.id]||'0'} disabled={pending} onChange={e=>setQuantities(q=>({...q,[line.id]:e.target.value}))} className="ml-2 w-28 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2 py-2 text-sm text-[var(--text-primary)]" /></label></div>)}</div>
+          </>:<>
+          <label className="block text-sm font-medium">{mode==='percent'?'Percentagem a creditar':'Valor a creditar (com IVA)'}
+            <span className="mt-2 flex items-center gap-2"><input inputMode="decimal" value={adjust} disabled={pending} onChange={e=>setAdjust(e.target.value)} placeholder={mode==='percent'?'Ex.: 10':'Ex.: 50,00'} aria-invalid={Boolean(adjustError)} className="w-40 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-sm" /><span>{mode==='percent'?'%':'€'}</span></span></label>
+          <p className="text-xs leading-5 text-[var(--text-secondary)]">Aplicado às linhas marcadas, em proporção do valor de cada uma. Cada linha marcada fica creditada por inteiro com preço reduzido, por isso <strong>não poderá ser creditada outra vez</strong>. Desmarque as que quer manter disponíveis.</p>
+          <div className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)]">{preview.lines.map(line=>{const sel=selections?.find(s=>s.id===line.id);return <label key={line.id} className="flex items-start gap-3 p-3"><input type="checkbox" checked={chosen.includes(line.id)} disabled={pending} onChange={e=>setChosen(c=>e.target.checked?[...c,line.id]:c.filter(id=>id!==line.id))} className="mt-1 accent-[var(--accent)]" /><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{line.name}</span><span className="mt-1 block text-xs text-[var(--text-secondary)]">{line.availableQty} × {creditMoney(line.price)}{sel?` → creditar ${line.availableQty} × ${creditMoney(sel.price)}`:''}</span></span>{sel&&<span className="shrink-0 text-sm tabular-nums">{creditMoney(creditLineGross(line,sel.qty,sel.price))}</span>}</label>})}</div>
+          {adjustError&&<p role="alert" className="text-sm text-red-700">{adjustError}</p>}
+          </>}
+          {selected&&<p className="rounded-lg bg-[var(--surface-muted)] px-3 py-2 text-sm">A creditar: <strong className="tabular-nums">≈ {creditMoney(Math.round(creditGross*100)/100)}</strong> com IVA. O valor exato aparece no rascunho do Moloni, antes da emissão.</p>}
           {!preview.lines.length&&<p className="text-sm">Esta fatura não tem linhas disponíveis para crédito.</p>}
           <label className="block text-sm font-medium">Motivo<textarea value={reason} onChange={e=>setReason(e.target.value)} minLength={5} maxLength={1000} disabled={pending} rows={3} className="mt-2 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-3 text-sm" placeholder="Ex.: correção de suplemento cobrado indevidamente" /></label>
           <p className="text-xs leading-5 text-[var(--text-secondary)]">O próximo passo cria um rascunho no Moloni. Poderá rever os valores calculados antes da emissão oficial.</p>

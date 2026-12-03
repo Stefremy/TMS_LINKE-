@@ -3,18 +3,22 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AuthContext } from '@/lib/auth/context'
 import { creditMoloni } from './credit-notes/service'
 import { creditInvoicePayment, positiveId, record } from './credit-notes/products'
-import { loadInvoiceCredits } from './credit-notes/balances'
+import { invoiceCreditSummary, loadInvoiceCredits } from './credit-notes/balances'
+import { invoiceReceipts, validReceiptAmount, type ReceiptEntry } from './partial-payments'
 import { claimInvoiceFinancialLock, releaseInvoiceFinancialLock, financialId } from './invoice-financial-lock'
 import { lisbonDate } from './recurring-periods'
 import type { MoloniClient } from '@/lib/moloni/moloni-client'
 
-type Options = { date?: string; paymentMethodId?: number; notes?: string }
+/** `amount`: received now, VAT included; omitted = everything still owed (settles the invoice). */
+type Options = { date?: string; paymentMethodId?: number; notes?: string; amount?: number }
 /** Statements come from logistics billing; custom invoices are extra services, possibly for non-clients. */
 export type ReceiptSourceKind = 'billing_statement' | 'custom_invoice'
 type ReceiptOperation = {
   id: string; source_id: string; client_id: string; company: string; invoice: number; customer: number;
   amount: number; date: string; marker: string; state: 'prepared' | 'submitted' | 'confirmed';
   receipt_id?: number; pdf?: string; created_by: string;
+  /** Owed in Moloni (VAT included) when prepared, and the invoice gross. Missing on receipts from before partial payments: those settled the invoice. */
+  remaining_before?: number; invoice_gross?: number; sequence?: number; number?: string;
 }
 const pendingMessage = 'O recibo está em curso ou por confirmar no Moloni. Consulte novamente; a criação não será repetida.'
 
@@ -50,6 +54,7 @@ function validateReceipt(op: ReceiptOperation, value: unknown) {
     || !Number.isFinite(Number(doc.net_value)) || Math.round(Number(doc.net_value) * 100) !== Math.round(op.amount * 100)
     || associated.length !== 1 || Number(associated[0].associated_id) !== op.invoice
     || Math.round(Number(associated[0].value) * 100) !== Math.round(op.amount * 100)) throw new Error(pendingMessage)
+  return doc
 }
 async function recover(moloni: MoloniClient, op: ReceiptOperation) {
   if (op.receipt_id) return op.receipt_id
@@ -90,16 +95,27 @@ export async function emitInvoiceReceipt(db: SupabaseClient, ctx: AuthContext, k
     if (ownerError || !owner) throw new Error('Cliente não encontrado nesta empresa.')
   }
   const { moloni, company } = await creditMoloni(db, ctx.tenant_id, stmt.moloni_company_id ? String(stmt.moloni_company_id) : undefined)
-  const id = financialId('receipt', ctx.tenant_id, company, invoice)
-  const { data: prior, error: readError } = await db.from('audit_log').select('details').eq('tenant_id', ctx.tenant_id)
-    .eq('action', 'receipt_operation').eq('id', id).maybeSingle()
+  // An invoice may now have several receipts (partial payments): one operation per receipt, numbered in order.
+  const { data: priorRows, error: readError } = await db.from('audit_log').select('details').eq('tenant_id', ctx.tenant_id)
+    .eq('action', 'receipt_operation').contains('details', { company, invoice })
   if (readError) throw new Error(pendingMessage)
-  let op = prior?.details as ReceiptOperation | undefined
-  if (op && (op.source_id !== original.id || op.client_id !== client || op.company !== company || op.invoice !== invoice)) throw new Error(pendingMessage)
-  if ((stmt.moloni_receipt_id || stmt.moloni_receipt_pdf || stmt.status === 'paid') &&
-    (!op || op.state !== 'confirmed' || Number(stmt.moloni_receipt_id) !== op.receipt_id)) {
-    throw new Error(kind === 'custom_invoice' ? 'Esta fatura já tem uma liquidação registada.' : 'Este extrato já tem uma liquidação registada.')
+  const prior = (priorRows || []).map(row => row.details as ReceiptOperation)
+  if (prior.some(o => o.source_id !== original.id || o.client_id !== client || o.company !== company || o.invoice !== invoice)) throw new Error(pendingMessage)
+  const archived = new Set(invoiceReceipts(stmt).map(r => Number(r.receipt_id)))
+  if (Number(stmt.moloni_receipt_id) > 0) archived.add(Number(stmt.moloni_receipt_id))
+  // Finish an interrupted receipt (not confirmed, or confirmed but not archived) before any new one: never a second insert.
+  let op = prior.find(o => o.state !== 'confirmed') || prior.find(o => !archived.has(Number(o.receipt_id)))
+  const resumed = Boolean(op)
+  if (stmt.moloni_receipt_id || stmt.moloni_receipt_pdf || stmt.status === 'paid') {
+    const settling = prior.find(o => o.state === 'confirmed' && Number(stmt.moloni_receipt_id) === o.receipt_id)
+    if (!settling || (op && op !== settling)) {
+      throw new Error(kind === 'custom_invoice' ? 'Esta fatura já tem uma liquidação registada.' : 'Este extrato já tem uma liquidação registada.')
+    }
+    op = settling
   }
+  const sequence = prior.length + 1
+  // The first receipt keeps the original id, so receipts issued before partial payments stay recognised.
+  const id = op?.id || financialId(sequence === 1 ? 'receipt' : `receipt:${sequence}`, ctx.tenant_id, company, invoice)
   if (!op) {
     await claimInvoiceFinancialLock(db, ctx.tenant_id, company, invoice, id)
     let storeAttempted = false
@@ -119,10 +135,12 @@ export async function emitInvoiceReceipt(db: SupabaseClient, ctx: AuthContext, k
       if (![net,gross,tax].every(Number.isFinite) || Math.abs(Math.round(expectedGross * 100) - Math.round(gross * 100)) > 1) {
         throw new Error('Os valores Moloni não correspondem à fatura TMS. Confirme a associação antes de emitir recibo.')
       }
+      const amount = validReceiptAmount(opts.amount, payment.value)
       const date = opts.date || lisbonDate()
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) throw new Error('Data de recibo inválida.')
       op = { id, source_id: original.id, client_id: client, company, invoice, customer: payment.customerId,
-        amount: payment.value, date, marker: `TMS-RC-${id}`, state: 'prepared', created_by: ctx.user.id }
+        amount, date, marker: `TMS-RC-${id}`, state: 'prepared', created_by: ctx.user.id,
+        remaining_before: payment.value, invoice_gross: gross, sequence }
       storeAttempted = true
       const { error } = await db.from('audit_log').insert({ id, tenant_id: ctx.tenant_id, action: 'receipt_operation', details: op })
       if (error) throw new Error(pendingMessage)
@@ -139,7 +157,7 @@ export async function emitInvoiceReceipt(db: SupabaseClient, ctx: AuthContext, k
     if (lockError || lock?.details?.operation_id !== op.id) throw new Error(pendingMessage)
     // Recheck after preparation: a payment made directly in Moloni may have changed the remainder.
     const current = creditInvoicePayment(await moloni.request('documents/getOne', { document_id: op.invoice }), op.company, op.invoice)
-    if (current.customerId !== op.customer || Math.round(current.value * 100) !== Math.round(op.amount * 100)) throw new Error(pendingMessage)
+    if (current.customerId !== op.customer || Math.round(current.value * 100) !== Math.round((op.remaining_before ?? op.amount) * 100)) throw new Error(pendingMessage)
     // The CAS grants only one caller the right to make the external insert.
     op = await save(db, ctx.tenant_id, op, { ...op, state: 'submitted' })
     try {
@@ -151,17 +169,32 @@ export async function emitInvoiceReceipt(db: SupabaseClient, ctx: AuthContext, k
   }
   // A repeat performs reads and archive recovery only. It never submits another fiscal document.
   op = await save(db, ctx.tenant_id, op, { ...op, receipt_id: await recover(moloni, op) })
-  validateReceipt(op, await moloni.request('documents/getOne', { document_id: op.receipt_id }))
+  const receiptDoc = validateReceipt(op, await moloni.request('documents/getOne', { document_id: op.receipt_id }))
+  // Display label like "RC A/14"; series and number are optional in Moloni's answer.
+  const field = (value: unknown, key: string) => value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined
+  const number = op.number || [field(receiptDoc.document_type, 'saft_code'), [field(receiptDoc.document_set, 'name'), receiptDoc.number].filter(Boolean).join('/')].filter(Boolean).join(' ')
   let pdf = op.pdf || ''
   try { pdf = await moloni.getDocumentPDFLink(op.receipt_id!) || pdf } catch { /* Missing PDF is not missing payment. */ }
-  op = await save(db, ctx.tenant_id, op, { ...op, pdf, state: 'confirmed' })
+  op = await save(db, ctx.tenant_id, op, { ...op, pdf, number, state: 'confirmed' })
   // Re-read the archive so unrelated document updates are not overwritten with an old snapshot.
   const latest = await source(db, ctx.tenant_id, String(original.id), kind), details = record(latest.details)
   if (Number(details.moloni_document_id) !== op.invoice || clientKey(kind, details, String(latest.id)) !== op.client_id) throw new Error(pendingMessage)
-  const { data: archived, error } = await db.from('audit_log').update({ details: { ...details,
-    moloni_receipt_id: op.receipt_id, moloni_receipt_pdf: pdf, status: 'paid' } }).eq('tenant_id', ctx.tenant_id)
+  const entry: ReceiptEntry = { receipt_id: op.receipt_id!, number, date: op.date, amount: op.amount, pdf }
+  const receipts = [...invoiceReceipts(details).filter(r => Number(r.receipt_id) !== op!.receipt_id), entry]
+  const remainingAfter = Math.round(((op.remaining_before ?? op.amount) - op.amount) * 100) / 100
+  const settled = remainingAfter <= 0
+  // remaining_gross: still owed after this receipt, VAT included, as Moloni had it (credit notes included).
+  const next: Record<string, unknown> = { ...details, receipts, invoice_gross: op.invoice_gross ?? details.invoice_gross, remaining_gross: Math.max(0, remainingAfter) }
+  if (settled) Object.assign(next, { moloni_receipt_id: op.receipt_id, moloni_receipt_pdf: pdf, status: 'paid', outstanding_value: 0 })
+  else {
+    // Stored for the credit-limit check, which reads the archive directly; screens recompute it the same way.
+    const notes = await loadInvoiceCredits(db, ctx.tenant_id, String(details.client_id || '') || undefined)
+    Object.assign(next, { status: 'partial', outstanding_value: invoiceCreditSummary({ ...next, audit_id: String(latest.id) } as Parameters<typeof invoiceCreditSummary>[0], kind, notes).outstanding_value })
+  }
+  const { data: archivedRow, error } = await db.from('audit_log').update({ details: next }).eq('tenant_id', ctx.tenant_id)
     .eq('action', kind).eq('id', op.source_id).eq('details->>moloni_document_id', op.invoice).select('id').maybeSingle()
-  if (error || !archived) throw new Error('Recibo confirmado no Moloni; arquivo TMS pendente. Consulte novamente para recuperar, sem emitir outro recibo.')
+  if (error || !archivedRow) throw new Error('Recibo confirmado no Moloni; arquivo TMS pendente. Consulte novamente para recuperar, sem emitir outro recibo.')
   await releaseInvoiceFinancialLock(db, ctx.tenant_id, company, invoice, id)
-  return { success: true as const, receiptId: op.receipt_id, receiptPdfUrl: pdf, moloniReceiptPdf: pdf }
+  return { success: true as const, receiptId: op.receipt_id, receiptPdfUrl: pdf, moloniReceiptPdf: pdf,
+    amount: op.amount, remaining: Math.max(0, remainingAfter), settled, resumed }
 }

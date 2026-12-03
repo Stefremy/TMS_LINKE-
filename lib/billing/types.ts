@@ -37,5 +37,8 @@ export interface BillingStatement {
   credited_net?: number
   credited_total?: number
   outstanding_value?: number
+  /** Receipts issued so far (partial payments first, the settling one last) and the invoice total with VAT. */
+  receipts?: { receipt_id: number; number?: string; date: string; amount: number; pdf?: string }[]
+  invoice_gross?: number
   credit_notes?: { id: string; number?: string; total?: number }[]
 }
