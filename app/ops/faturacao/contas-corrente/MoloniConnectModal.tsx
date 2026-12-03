@@ -49,7 +49,7 @@ export function MoloniConnectModal({ isOpen, onClose, config, environment = "tes
     }
   }
 
-  const clientId = config?.clientId || "518600300"
+  const clientId = config?.clientId || (environment === "live" ? "" : "518600300")
   const currentOrigin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"
   // The server derives the public callback from OPS_ORIGIN.
   const registeredCallbackUri = config?.redirectUri || `${currentOrigin}/api/moloni/callback`

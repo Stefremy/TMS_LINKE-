@@ -16,6 +16,10 @@ export async function sendTrackingEmailNotification(
   type: "tracking" | "in_transit" | "incident",
   extra?: TrackingNotificationExtra
 ) {
+  // Incidências já seguem por WhatsApp/SMS; email duplicado só gasta Resend.
+  if (type === "incident") {
+    return { success: true, skipped: true, reason: "incident email disabled (sent via WhatsApp/SMS)" }
+  }
   try {
     const supabase = createAdminClient()
 
@@ -67,13 +71,6 @@ export async function sendTrackingEmailNotification(
           const alreadySentTransit = sentLogs.some((l) => l.details?.type === "in_transit")
           if (alreadySentTransit) {
             return { success: true, skipped: true, reason: "in_transit notification already sent" }
-          }
-        } else if (type === "incident") {
-          const alreadySentIncident = sentLogs.some(
-            (l) => l.details?.type === "incident" && l.details?.event_code === extra?.eventCode
-          )
-          if (alreadySentIncident) {
-            return { success: true, skipped: true, reason: "incident notification already sent for this event" }
           }
         } else if (type === "tracking") {
           const alreadySentTracking = sentLogs.some((l) => l.details?.type === "tracking")
@@ -131,15 +128,6 @@ export async function sendTrackingEmailNotification(
         tracking_code: trackingCode,
         carrier_name,
         tracking_url
-      })
-    } else if (type === "incident") {
-      subject = "Atenção: Problema na Entrega ⚠️"
-      html = compileTemplate(htmlTemplate, {
-        tracking_code: trackingCode,
-        incident_reason: extra?.reason || "Ocorreu uma anomalia durante a tentativa de entrega.",
-        incident_date: new Date().toLocaleDateString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }),
-        tracking_url,
-        support_url: tracking_url
       })
     }
 

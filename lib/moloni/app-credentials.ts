@@ -8,6 +8,8 @@ const DEFAULT_CLIENT_ID = "518600300"
 /** `MOLONI_TEST_CLIENT_ID` / `MOLONI_LIVE_CLIENT_ID`, falling back to the shared `MOLONI_CLIENT_ID`. */
 function variable(name: string, environment?: MoloniAppEnvironment): string | undefined {
   const scoped = environment ? process.env[`MOLONI_${environment.toUpperCase()}_${name}`]?.trim() : undefined
+  // Produção never borrows the shared (sandbox) application: a token can only be renewed by its own app.
+  if (environment === "live") return scoped || undefined
   return scoped || process.env[`MOLONI_${name}`]?.trim() || undefined
 }
 
@@ -18,7 +20,7 @@ function variable(name: string, environment?: MoloniAppEnvironment): string | un
  * Without environment-specific variables both environments share MOLONI_CLIENT_ID / MOLONI_CLIENT_SECRET.
  */
 export function moloniAppCredentials(environment?: MoloniAppEnvironment) {
-  const clientId = variable("CLIENT_ID", environment) || DEFAULT_CLIENT_ID
+  const clientId = variable("CLIENT_ID", environment) || (environment === "live" ? "" : DEFAULT_CLIENT_ID)
   return {
     clientId,
     clientSecret: variable("CLIENT_SECRET", environment) || "",

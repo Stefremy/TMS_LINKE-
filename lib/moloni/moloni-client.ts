@@ -58,7 +58,7 @@ export class MoloniClient {
   }> {
     const { clientId, clientSecret } = moloniAppCredentials(environment);
     
-    if (!clientSecret) throw new Error("Credenciais do Moloni não configuradas.");
+    if (!clientId || !clientSecret) throw new Error("Credenciais do Moloni não configuradas.");
     const params = new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
@@ -95,7 +95,7 @@ export class MoloniClient {
   }> {
     const { clientId, clientSecret } = moloniAppCredentials(environment);
     
-    if (!clientSecret) throw new Error("Credenciais do Moloni não configuradas.");
+    if (!clientId || !clientSecret) throw new Error("Credenciais do Moloni não configuradas.");
     const params = new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
@@ -124,7 +124,7 @@ export class MoloniClient {
   /**
    * Obtém um token de acesso fresco (OAuth2 / Refresh Token)
    */
-  private async getAccessToken(): Promise<string> {
+  async getAccessToken(retried = false): Promise<string> {
     const { createAdminClient } = await import("@/lib/supabase/server");
     const { getTenantId } = await import("@/lib/auth/context");
     const tenantId = this.tenantId || await getTenantId();
@@ -166,6 +166,9 @@ export class MoloniClient {
         if (data.error === "invalid_grant" || String(data.error_description || "").toLowerCase().includes("refresh token")) {
           throw new Error("Sessão Moloni expirada. Clique em 'Ligar Moloni' no topo da página para voltar a autorizar a conta.");
         }
+        if (data.error === "invalid_client" || String(data.error_description || "").toLowerCase().includes("client credentials")) {
+          throw new Error("Credenciais da aplicação Moloni inválidas no servidor. Contacte o administrador (não é preciso voltar a ligar o Moloni).");
+        }
         throw new Error(`Erro de autenticação Moloni: ${data.error_description || data.error}`);
       }
       if (!res.ok || !data.access_token || !data.refresh_token || !(Number(data.expires_in) > 0)) {
@@ -193,6 +196,21 @@ export class MoloniClient {
     })();
     MoloniClient.refreshes.set(key, refreshing);
     try { return await refreshing; }
+    catch (err) {
+      // Refresh tokens are single-use: another server instance may have rotated it first.
+      if (!retried) {
+        // Give the winning instance time to store the rotated token.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        const { data: latest } = await supabase.from("audit_log").select("details")
+          .eq("tenant_id", tenantId).eq("action", "moloni_connection_config")
+          .eq("details->>company_id", String(this.companyId))
+          .order("created_at", { ascending: false }).limit(1).maybeSingle();
+        if (latest?.details?.refresh_token && latest.details.refresh_token !== currentRefreshToken) {
+          return await this.getAccessToken(true);
+        }
+      }
+      throw err;
+    }
     finally { MoloniClient.refreshes.delete(key); }
   }
 
