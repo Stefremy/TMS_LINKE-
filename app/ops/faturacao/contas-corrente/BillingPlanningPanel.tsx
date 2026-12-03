@@ -7,7 +7,7 @@ import { AnimatedDisclosure } from './AnimatedDisclosure'
 import type { BillingStatisticsData } from '@/lib/billing/statistics'
 import type { RecurringPreview } from '@/lib/billing/recurring-statements'
 import { lisbonDate } from '@/lib/billing/recurring-periods'
-import { buildBillingPlanning, countdownLabel, filterBillingPlanning, outstandingWithVat } from '@/lib/billing/planning'
+import { buildBillingPlanning, countdownLabel, filterBillingPlanning, outstandingWithVat, parseAmountQuery, amountMatches } from '@/lib/billing/planning'
 import { getInvoiceTotalsWithVatAction } from '@/app/actions/moloni'
 import { saftReminder, saftMonthLabel } from '@/lib/billing/saft-reminder'
 import { markSaftSentAction, type SaftSentRecord } from '@/app/actions/saft'
@@ -20,6 +20,7 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring, a
   const [horizon, setHorizon] = useState(7)
   const [filter, setFilter] = useState('priority')
   const [search, setSearch] = useState('')
+  const [amountSearch, setAmountSearch] = useState('')
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -38,12 +39,15 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring, a
     if (res.success) router.refresh()
   })
   const rows = useMemo(() => buildBillingPlanning(statistics, recurring, today, horizon), [statistics, recurring, today, horizon])
-  const filtered = useMemo(() => filterBillingPlanning(rows, filter, search), [rows, filter, search])
+  const searched = useMemo(() => filterBillingPlanning(rows, filter, search), [rows, filter, search])
+  // VAT-inclusive totals come from Moloni (as issued), only for the invoices on screen — or all searched ones while searching by VAT-inclusive amount.
+  const [vatTotals, setVatTotals] = useState<Record<string, number | null>>({})
+  const amountQuery = parseAmountQuery(amountSearch)
+  const filtered = amountQuery ? searched.filter(r => r.kind === 'invoice' && amountMatches(amountQuery,
+    [outstandingWithVat(vatTotals[r.id.slice('invoice:'.length)], r.amountCents, r.invoiceNetCents)])) : searched
   const pageCount = Math.max(1, Math.ceil(filtered.length / 10)), current = Math.min(page, pageCount)
   const visible = filtered.slice((current - 1) * 10, current * 10)
-  // VAT-inclusive totals come from Moloni (as issued), only for the invoices on screen.
-  const [vatTotals, setVatTotals] = useState<Record<string, number | null>>({})
-  const missingVat = visible.filter(r => r.kind === 'invoice').map(r => r.id.slice('invoice:'.length)).filter(id => !(id in vatTotals))
+  const missingVat = (amountQuery ? searched : visible).filter(r => r.kind === 'invoice').map(r => r.id.slice('invoice:'.length)).filter(id => !(id in vatTotals)).slice(0, 10)
   const missingKey = missingVat.join(',')
   useEffect(() => {
     if (!missingKey) return
@@ -122,6 +126,9 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring, a
         {[3,7,15,30].map(days => <option key={days} value={days}>{days} dias</option>)}
       </select></label>
       <input aria-label="Pesquisar cliente ou fatura na agenda" placeholder="Cliente ou fatura…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-1.5" />
+      <input aria-label="Pesquisar por valor com IVA" title="Procura pelo valor com IVA, ex.: 443,57" inputMode="decimal" placeholder="Valor com IVA (€)" value={amountSearch} onChange={e => { setAmountSearch(e.target.value); setPage(1) }} className="w-44 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-1.5" />
+      {amountQuery && missingVat.length > 0 && <span className="text-[11px] text-[var(--text-secondary)]">A obter valores com IVA…</span>}
+      {amountSearch && !amountQuery && <span role="alert" className="text-[11px] text-[#9F433B]">Valor inválido</span>}
     </div>
     <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]"><tr>
       <th className="px-2 py-1.5">Cliente</th><th className="px-2 py-1.5">Fatura / Período</th><th className="px-2 py-1.5">Data</th><th className="px-2 py-1.5">Contagem</th><th className="px-2 py-1.5 text-right">Valor sem IVA</th><th className="px-2 py-1.5 text-right">Valor com IVA</th><th className="px-2 py-1.5">Consultar</th>

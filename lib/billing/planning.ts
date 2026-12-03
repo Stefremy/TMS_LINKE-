@@ -62,6 +62,20 @@ export function filterBillingPlanning(rows: BillingPlanningRow[], filter: string
   })
 }
 
+/** Parses a typed amount ("26,04", "1.234,56 €", "26") to cents; whole euros are flagged so "26" matches 26,00–26,99. */
+export function parseAmountQuery(input: string): { cents: number; wholeEuros: boolean } | null {
+  let text = input.replace(/[€\s]/g, '')
+  if (!text) return null
+  text = text.includes(',') ? text.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null
+  return { cents: Math.round(Number(text) * 100), wholeEuros: !text.includes('.') }
+}
+
+/** True when any of the given amounts (cents) equals the typed amount. */
+export function amountMatches(query: { cents: number; wholeEuros: boolean }, amounts: (number | null | undefined)[]): boolean {
+  return amounts.some(cents => cents != null && (query.wholeEuros ? Math.trunc(cents / 100) === query.cents / 100 : cents === query.cents))
+}
+
 /** What is still owed with VAT: Moloni's issued total, reduced in the same proportion as the net amount (credit notes). */
 export function outstandingWithVat(totalWithVatCents: number | null | undefined, outstandingNetCents: number | null, invoiceNetCents: number | null | undefined): number | null {
   if (totalWithVatCents == null || outstandingNetCents == null) return null
