@@ -95,7 +95,7 @@ export default function FaturasClient({
             <div className="bg-slate-50 rounded-t-2xl border-b border-slate-200 px-6 py-4 min-w-[640px] grid grid-cols-12 gap-4 items-center">
               <div className="col-span-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Documento</div>
               <div className="col-span-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Data</div>
-              <div className="col-span-2 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Valor</div>
+              <div className="col-span-2 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Valor a pagar</div>
               <div className="col-span-3 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Ações</div>
             </div>
             
@@ -142,7 +142,7 @@ export default function FaturasClient({
                       
                       <div className="col-span-2 text-right">
                         <p className="font-black text-slate-900 font-mono">
-                          {Number(stmt.total_value || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
+                          {Number(stmt.total_value || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ <span className="text-xs font-bold text-amber-700">+ IVA</span>
                         </p>
                       </div>
                       
@@ -247,7 +247,7 @@ export default function FaturasClient({
                               <div className="col-span-3">Data</div>
                               <div className="col-span-3">Tracking</div>
                               <div className="col-span-4">Destinatário</div>
-                              <div className="col-span-2 text-right">Valor</div>
+                              <div className="col-span-2 text-right">Valor s/ IVA</div>
                             </div>
                             {stmt.shipments.map((s) => (
                               <div key={s.id} className="px-4 py-3 min-w-[640px] grid grid-cols-12 gap-4 items-center hover:bg-slate-50 text-xs">
@@ -270,7 +270,7 @@ export default function FaturasClient({
                           <div className="bg-slate-50 px-4 py-3 border-t border-slate-100 flex justify-between items-center">
                             <span className="text-xs font-bold text-slate-500">Total do Extrato</span>
                             <span className="text-sm font-black text-slate-900 font-mono">
-                              {Number(stmt.total_value || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
+                              {Number(stmt.total_value || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ <span className="text-xs font-bold text-amber-700">+ IVA</span>
                             </span>
                           </div>
                         </div>

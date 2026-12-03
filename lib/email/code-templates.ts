@@ -71,8 +71,8 @@ export function invoiceEmailHtml(v:{clientName:string;docTitle:string;statementN
             <td style="padding: 6px 0; text-align: right; font-weight: 600; color: #0f172a;">${v.shipmentsCount} envio(s)</td>
           </tr>
           <tr>
-            <td style="padding: 10px 0 0; font-size: 15px; font-weight: 700; color: #16a34a;">Valor Total:</td>
-            <td style="padding: 10px 0 0; text-align: right; font-size: 16px; font-weight: 800; color: #16a34a;">${escape(v.totalStr)} €</td>
+            <td style="padding: 10px 0 0; font-size: 15px; font-weight: 700; color: #16a34a;">Valor a pagar:</td>
+            <td style="padding: 10px 0 0; text-align: right; font-size: 16px; font-weight: 800; color: #16a34a;">${escape(v.totalStr)} € + IVA</td>
           </tr>
         </table>
       </div>
