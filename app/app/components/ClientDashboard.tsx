@@ -58,6 +58,7 @@ import { useClientScope } from "./ClientScope"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
 import { useClientMessageCounter } from "./ClientMessages"
 import { generateCttAcceptanceCertificateAction, downloadCttAcceptanceCertificateAction } from "@/app/actions/shipment-manifests"
@@ -939,6 +940,7 @@ export function ClientDashboard() {
                       <div className="flex items-baseline gap-2">
                         <span className="font-bold font-mono text-[var(--text-primary)]">
                           {shipment.sell_price ? <ShipmentPriceHover shipmentId={String(shipment.id)} sellPrice={shipment.sell_price}>{`${Number(shipment.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
+                          <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone className="ml-1.5 align-middle" />
                         </span>
                         <span className="text-xs text-[var(--text-tertiary)]">{dateStr}</span>
                       </div>
@@ -1134,6 +1136,7 @@ export function ClientDashboard() {
                       {/* Valor */}
                       <td className="py-4 px-5 font-mono font-bold text-[var(--text-primary)]">
                         {shipment.sell_price ? <ShipmentPriceHover shipmentId={String(shipment.id)} sellPrice={shipment.sell_price}>{`${Number(shipment.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "—"}
+                        <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone className="ml-1.5 align-middle" />
                       </td>
 
                       {/* Estado */}

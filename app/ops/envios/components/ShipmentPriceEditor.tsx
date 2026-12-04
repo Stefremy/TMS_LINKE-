@@ -94,7 +94,8 @@ export function ShipmentPriceEditor({ shipmentId, sellPrice, onAdjusted }: { shi
           <label className="flex items-start gap-2">
             <input type="checkbox" checked={notify} onChange={e => setNotify(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
             <span>
-              <span className="font-semibold text-[var(--text-primary)]">Avisar o cliente</span>
+              <span className="font-semibold text-[var(--text-primary)]">Enviar mensagem ao cliente</span>
+              <span className="block text-[var(--text-tertiary)]">O ajuste aparece sempre na app do cliente (lista de envios e Histórico de Ajustes).</span>
               {plan && plan.difference !== 0 && <span className="block text-[var(--text-tertiary)]">“Ajustámos o preço do envio de {money(split.price)} para {money(plan.price)} (s/ IVA).” O motivo não é mostrado.</span>}
             </span>
           </label>

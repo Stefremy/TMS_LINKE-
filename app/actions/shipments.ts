@@ -11,6 +11,7 @@ import { shipmentOverrideError } from "@/lib/services/shipments/shipment-form-au
 import { calculateOversizeSurcharge } from "@/lib/pricing/oversize-surcharge"
 import { createAdminClient } from "@/lib/supabase/server"
 import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
+import { loadPriceAdjustmentTotals } from "@/lib/services/shipments/price-adjustment-totals"
 import { revalidatePath } from "next/cache"
 import { after as runAfterResponse } from "next/server"
 import { randomInt } from "node:crypto"
@@ -203,14 +204,17 @@ export async function getClientPortalStatsAction(clientId?: string, clientName?:
 
   const visibleShipments = clientShipments.slice(0, 500)
   const listDb = createAdminClient()
-  const [parcelSummaries] = await Promise.all([
+  const [parcelSummaries, , priceAdjustments] = await Promise.all([
     loadShipmentParcelSummaries(listDb, ctx.tenant_id, visibleShipments).catch(() => new Map()),
     // COD lives in the shipment snapshots; without it the list just shows no COD marker.
     attachCodFromSnapshots(listDb, ctx.tenant_id, visibleShipments).catch(() => undefined),
+    // Every weight/price correction is shown to the client; a read failure only hides the marker.
+    loadPriceAdjustmentTotals(listDb, ctx.tenant_id, visibleShipments.map(s => s.id)).catch(() => new Map()),
   ])
   const displayShipments = visibleShipments.map(shipment => ({
     ...shipment,
     parcel_summary: parcelSummaries.get(shipment.id) || null,
+    price_adjustment: priceAdjustments.get(shipment.id) ?? null,
     // Prepaid shipments are settled from the wallet: no invoice, shown as paid.
     ...(isPrepaidShipment(client, shipment) && !["anulado", "rascunho", "draft"].includes(shipment.status) ? { payment_status: "paid" as const } : {}),
   }))

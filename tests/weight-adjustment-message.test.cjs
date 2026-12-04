@@ -78,3 +78,14 @@ test('a malformed recorded value never drops the message',async()=>{
  const m=await message()
  assert.equal(m.body,'O envio LTK8015792 foi ajustado para um novo preço.')
 })
+
+test('shipment detail: a lighter tier reads as a credit (−), a heavier one as a charge (+), with VAT', () => {
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server'),{createLoader}=require('./helpers/load-typescript.cjs')
+ const {WeightAdjustmentComparison}=createLoader({react:React,'react/jsx-runtime':require('react/jsx-runtime'),'lucide-react':require('lucide-react')})('components/shipments/CarrierMeasurementsPanel.tsx')
+ const html=(a,prepaid)=>renderToStaticMarkup(React.createElement(WeightAdjustmentComparison,{carrier:'CTT',adjustment:{status:'adjusted',message:'',vatPct:23,prepaid,...a}})).replace(/[  ]/g,' ')
+ const down=html({previousWeightKg:5,weightKg:0.8,previousPrice:4.83,price:4.03,previousTier:'Até 5 Kg',tier:'Até 1 Kg'},true)
+ assert.match(down,/Diferença devolvida ao saldo/);assert.match(down,/−0,98 €/);assert.match(down,/\(−0,80 € s\/ IVA\)/);assert.doesNotMatch(down,/\+/)
+ assert.match(html({previousWeightKg:12,weightKg:4,previousPrice:5.3,price:4.83},false),/Diferença a seu favor.*−0,58 €/)
+ const up=html({previousWeightKg:1,weightKg:7,previousPrice:4.03,price:5.3},false)
+ assert.match(up,/Diferença a cobrar.*\+1,56 €.*\(\+1,27 € s\/ IVA\)/)
+})

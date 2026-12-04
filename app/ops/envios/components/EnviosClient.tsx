@@ -803,7 +803,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                 <td className="px-3 py-3 align-top">
                   <div className="flex flex-col gap-1 items-start">
                     <span className="font-semibold text-[var(--text-primary)] text-[13px]">{envio.value?.amount || "0,00€"}</span>
-                    <PriceAdjustmentChip adjustment={envio.value?.adjustment} />
+                    <PriceAdjustmentChip adjustment={envio.value?.adjustment} price={envio.rawShipment?.sell_price} />
                   </div>
                 </td>
 

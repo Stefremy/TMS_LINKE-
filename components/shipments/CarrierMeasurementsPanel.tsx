@@ -107,10 +107,11 @@ const kg = (value: number) => `${new Intl.NumberFormat('pt-PT', { maximumFractio
 const withVat = (net: number, vatPct: number) => Math.round(Math.round(net * 100) * (100 + vatPct) / 100) / 100
 
 /** Original vs adjusted price after the carrier's weight moved the shipment to another tier. */
-function WeightAdjustmentComparison({ adjustment: a, carrier }: { adjustment: NonNullable<ShipmentMeasurementsSummary['weightAdjustment']>; carrier: string }) {
+export function WeightAdjustmentComparison({ adjustment: a, carrier }: { adjustment: NonNullable<ShipmentMeasurementsSummary['weightAdjustment']>; carrier: string }) {
   if (a.previousPrice == null || a.price == null || a.weightKg == null) return null
   const vat = a.vatPct ?? 0
   const before = withVat(a.previousPrice, vat), after = withVat(a.price, vat)
+  const down = after < before, sign = down ? '−' : '+'
   const rows: [string, string, string][] = [
     ['Peso cobrado', a.previousWeightKg != null ? kg(a.previousWeightKg) : '—', `${kg(a.weightKg)}${a.chargedBy === 'volumetric' ? ' (volumétrico)' : ''}`],
     ...(a.previousTier || a.tier ? [['Escalão', a.previousTier || '—', a.tier || '—'] as [string, string, string]] : []),
@@ -136,11 +137,12 @@ function WeightAdjustmentComparison({ adjustment: a, carrier }: { adjustment: No
         </tr>)}
       </tbody>
     </table>
-    <div className="mt-2 flex items-baseline justify-between gap-3 rounded-lg bg-[var(--status-warning-soft)] px-3 py-2 text-xs">
-      <span className="font-semibold text-[var(--text-primary)]">{a.prepaid ? 'Diferença descontada do saldo' : 'Diferença a cobrar'}</span>
+    {/* Tiers move both ways: a lighter tier is a credit to the client, never a charge. */}
+    <div className={`mt-2 flex items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-xs ${down ? 'bg-[var(--status-success-soft)]' : 'bg-[var(--status-warning-soft)]'}`}>
+      <span className="font-semibold text-[var(--text-primary)]">{down ? (a.prepaid ? 'Diferença devolvida ao saldo' : 'Diferença a seu favor') : (a.prepaid ? 'Diferença descontada do saldo' : 'Diferença a cobrar')}</span>
       <span className="text-right tabular-nums">
-        <span className="font-bold text-[var(--text-primary)]">+{euro(after - before)}</span>
-        {vat > 0 && <span className="ml-1.5 text-[10px] text-[var(--text-secondary)]">(+{euro(a.price - a.previousPrice)} s/ IVA)</span>}
+        <span className="font-bold text-[var(--text-primary)]">{sign}{euro(Math.abs(after - before))}</span>
+        {vat > 0 && <span className="ml-1.5 text-[10px] text-[var(--text-secondary)]">({sign}{euro(Math.abs(a.price - a.previousPrice))} s/ IVA)</span>}
       </span>
     </div>
   </div>

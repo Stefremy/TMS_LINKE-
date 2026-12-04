@@ -23,6 +23,7 @@ import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { useClientScope } from "./ClientScope"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
 import { useTrackingPolling } from "@/lib/hooks/useTrackingPolling"
@@ -472,6 +473,7 @@ export function ClientShipmentsHistory() {
                     <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)] text-xs">
                       <div className="font-bold font-mono text-[var(--text-primary)]">
                         {envio.ops_substatus === "aguarda_emissao_parceiro" ? "Aguarda guia" : envio.sell_price ? <ShipmentPriceHover shipmentId={String(envio.id)} sellPrice={envio.sell_price}>{`${Number(envio.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
+                        <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone className="ml-1.5 align-middle" />
                         {envio.payment_status === "paid" && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25 text-xs font-sans font-bold">Pago</span>}
                       </div>
 
@@ -604,6 +606,7 @@ export function ClientShipmentsHistory() {
                     </td>
                     <td className="py-3 text-right font-mono font-bold text-[var(--text-primary)]">
                       {envio.ops_substatus === "aguarda_emissao_parceiro" ? "Aguarda guia" : envio.sell_price ? <ShipmentPriceHover shipmentId={String(envio.id)} sellPrice={envio.sell_price}>{`${Number(envio.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
+                      <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone className="ml-1.5 align-middle" />
                       {envio.payment_status === "paid" && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25 text-xs font-sans font-bold">Pago</span>}
                     </td>
                     <td className="py-3 text-center relative action-dropdown">

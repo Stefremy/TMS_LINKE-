@@ -29,8 +29,9 @@ export async function getClientAdjustmentsAction(clientId: string): Promise<Clie
     .order('created_at', { ascending: false }).limit(500)
   if (error) throw new Error('Não foi possível carregar os ajustes.')
 
-  // Manual changes the team chose not to announce stay internal, as does their reason and author.
-  const rows = (data ?? []).filter(r => r.action === 'shipment_weight_adjustment' || r.details?.notified === true)
+  // Every price change is shown to the client; only the internal reason and author stay hidden.
+  // «Avisar o cliente» in Ops only decides whether an inbox message is also sent.
+  const rows = data ?? []
   const ids = [...new Set(rows.map(r => String(r.details?.shipment_id ?? '')).filter(Boolean))]
   const { data: shipments, error: shipmentError } = ids.length
     ? await db.from('shipments').select('id, tracking_number, carrier_tracking_number').eq('tenant_id', ctx.tenant_id).eq('client_id', clientId).in('id', ids)
