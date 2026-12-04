@@ -98,7 +98,7 @@ export function BillingPlanningPanel({ statistics, statisticsError, recurring, a
     </div>
     {saft && !saftSent && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[var(--border-subtle)] bg-[#FBF6EC] px-3 py-2 text-[11px] text-[#5C4520]">
       <FileArchive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[#936A32]" />
-      <span className="min-w-0 flex-1"><strong>SAF-T de {saft.label}:</strong> exportar no Moloni (faturas, faturas-recibo, recibos e notas de crédito) e enviar {accountantEmail ? <>a <strong>{accountantEmail}</strong></> : <>ao contabilista — <a href="/ops/configuracao/faturacao" className="font-semibold underline">definir email</a></>}.</span>
+      <span className="min-w-0 flex-1"><strong>SAF-T de {saft.label}:</strong> exportar no Moloni (faturas, faturas-recibo, recibos e notas de crédito) e enviar {accountantEmail ? <>a <strong>{accountantEmail}</strong></> : <>ao contabilista — <a href="/ops/configuracao/faturacao" className="font-semibold underline">definir email</a></>}.<span className="mt-0.5 block text-[11px] opacity-80">Só para o contabilista: a AT já recebe as faturas pelo webservice do Moloni, não é preciso submeter nas Finanças.</span></span>
       <a href="https://www.moloni.pt/suporte/index.php?action=getFaqDetail&id=236" target="_blank" rel="noreferrer" className="font-semibold underline">Como exportar</a>
       <a href="https://www.moloni.pt/" target="_blank" rel="noreferrer" className="font-semibold underline">Abrir Moloni</a>
       {accountantEmail && <a href={`mailto:${accountantEmail}?subject=${encodeURIComponent(`SAF-T ${saft.label}`)}`} className="font-semibold underline">Escrever email</a>}
