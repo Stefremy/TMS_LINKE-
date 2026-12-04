@@ -92,8 +92,9 @@ export function planWeightAdjustment(input: {
     throw new Error('O preço guardado diverge da tarifa original. É necessária revisão no OPS.')
   }
   const newPrice = cents(after.sellPrice) + extras
-  // Smaller readings are retained as observations; automatic credits need separate reconciliation.
-  if (weightKg <= previousWeightKg || newPrice <= oldPrice) return null
+  // Both ways: a heavier tier charges the difference, a lighter tier credits it back (business rule, 2026-12-04).
+  // Same tier, or a reading that does not change the price, leaves the shipment untouched.
+  if (weightKg === previousWeightKg || newPrice === oldPrice) return null
   return { previousWeightKg, weightKg, previousPrice: oldPrice / 100, price: newPrice / 100,
     difference: (newPrice - oldPrice) / 100, buyPrice: after.buyPrice, basePrice: after.basePrice,
     fuelAmount: after.fuelSurchargeAmount, previousTier: before.tierLabel, tier: after.tierLabel,

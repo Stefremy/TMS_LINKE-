@@ -14,6 +14,7 @@ before(async()=>{
  const start=source.indexOf('create or replace function public.claim_billing_shipments('),end=source.indexOf('end $$;',start)+7
  await db.exec(source.slice(start,end))
  const migration=fs.readFileSync('supabase/migrations/20261023160000_carrier_weight_adjustments.sql','utf8');await db.exec(migration);await db.exec(migration)
+ await db.exec(fs.readFileSync('supabase/migrations/20261204120000_carrier_weight_adjustment_both_ways.sql','utf8'))
 })
 after(async()=>db?.close())
 const plan=()=>({previousWeightKg:1,weightKg:6,previousPrice:5.9,price:11.4,difference:5.5,buyPrice:6,basePrice:9,fuelAmount:0.9,fuelRatePct:10,previousTier:'Até 2 kg',tier:'Até 10 kg'})
@@ -60,8 +61,20 @@ test('SQL: stale evidence and a modified native price cannot be overwritten',asy
  await reset();for(const args of [{snapshot:E},{measurement:E},{expected:99}])assert.equal((await apply(plan(),args)).rows[0].result.status,'unchanged')
  assert.equal(Number((await native()).sell_price),5.9)
 })
-test('SQL: malformed amounts, inconsistent totals and decreasing billing weights are rejected',async()=>{
+test('SQL: malformed amounts, inconsistent totals and zero billing weights are rejected',async()=>{
  for(const patch of [{difference:1},{price:11.401},{price:-1},{basePrice:100},{weightKg:0},{previousWeightKg:99},{price:null}]){await reset();await assert.rejects(apply({...plan(),...patch}));assert.equal((await wallet()).balance,14.1)}
+})
+test('SQL: a lighter tier credits the difference back to the wallet; a same-weight plan or a positive difference on a lower price is rejected',async()=>{
+ await reset();assert.equal((await apply()).rows[0].result.status,'adjusted');assert.equal((await wallet()).balance,8.6)
+ const latest=(await db.query("SELECT id FROM public.audit_log WHERE action='shipment_data' ORDER BY created_at DESC,id DESC LIMIT 1")).rows[0].id
+ const down={previousWeightKg:6,weightKg:1.5,previousPrice:11.4,price:5.9,difference:-5.5,buyPrice:2,basePrice:4,fuelAmount:0.4,fuelRatePct:10,previousTier:'Até 10 kg',tier:'Até 2 kg'}
+ const run=p=>db.query('SELECT public.apply_carrier_weight_adjustment($1,$2,$3,$4,$5,$6,$7,$8) result',[T,C,S,latest,M,11.4,6,p])
+ for(const patch of [{difference:5.5},{weightKg:6},{difference:-5.4}])await assert.rejects(run({...down,...patch}))
+ assert.equal((await run(down)).rows[0].result.status,'adjusted')
+ assert.equal((await wallet()).balance,14.1);assert.equal(Number((await native()).sell_price),5.9)
+ const snapshot=(await db.query("SELECT details FROM public.audit_log WHERE action='shipment_data' ORDER BY created_at DESC,id DESC LIMIT 1")).rows[0].details
+ assert.equal(snapshot.billing_weight_kg,1.5);assert.equal(snapshot.weight_kg,1)
+ assert.equal(await count('shipment_weight_adjustment'),2)
 })
 test('SQL: invoiced accounts do not acquire a prepaid wallet debit',async()=>{
  await reset();await db.query("UPDATE public.audit_log SET details=details||'{\"billing_type\":\"conta_corrente\"}' WHERE action IN ('client_data','shipment_data')")

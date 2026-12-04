@@ -37,7 +37,7 @@ export async function reconcileCarrierWeight(db: SupabaseClient, tenant: string,
     const plan = planWeightAdjustment({ basis, previousWeightKg: Number(details.billing_weight_kg ?? details.weight_kg), weightKg: kg,
       sellPrice: row.sell_price, buyPrice: row.buy_price, basePrice: details.base_price, fuelAmount: details.fuel_tax_amount,
       specialAmount: details.special_fees_amount ?? 0 })
-    if (!plan) return { status: 'unchanged', message: 'O peso comunicado não aumenta o preço do envio.' }
+    if (!plan) return { status: 'unchanged', message: 'O peso comunicado não muda o escalão nem o preço do envio.' }
     const recorded = { ...plan, chargedBy, ...(volumetricKg !== null ? { carrierVolumetricKg: volumetricKg } : {}), ...(realKg !== null ? { carrierRealKg: realKg } : {}) }
     const { data, error } = await db.rpc('apply_carrier_weight_adjustment', {
       p_tenant: tenant, p_client: row.client_id, p_shipment: shipmentId,

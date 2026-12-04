@@ -1,5 +1,6 @@
 // Scenarios agreed with ops (2026-12-02): bulk guias go out at a default weight; CTT reweighs and the
-// price only moves when the reading crosses into a dearer tier of THAT client's own table. Never down.
+// price only moves when the reading crosses into another tier of THAT client's own table.
+// Updated 2026-12-04 (boss decision): it moves both ways; a lighter tier credits the difference back.
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const {createLoader}=require('./helpers/load-typescript.cjs')
@@ -30,9 +31,10 @@ test('crossing the first tier moves to the next one, with fuel recalculated',()=
   assert.equal(p.tier,'Até 10 kg');assert.equal(p.basePrice,7);assert.equal(p.fuelAmount,0.7);assert.equal(p.price,7.7);assert.equal(p.difference,3.3)
   assert.equal(reweigh(emitted({},1),12).tier,'Até 30 kg','a jump over several tiers lands on the right one')
 })
-test('lighter readings never refund, even across a tier',()=>{
+test('lighter readings credit back only when they drop to a cheaper tier',()=>{
   const heavy=emitted({},5)
-  for(const kg of [4,3,1,0.2]) assert.equal(reweigh(heavy,kg),null)
+  assert.equal(reweigh(heavy,4),null,'4 kg stays in the same tier')
+  for(const kg of [3,1,0.2]){const p=reweigh(heavy,kg);assert.equal(p.tier,'Até 3 kg');assert.equal(p.price,4.4);assert.equal(p.difference,-3.3)}
 })
 test('each client is repriced on their own table: same box, same reading, different outcome',()=>{
   const a=ladder([5,4.5],[20,9])            // first tier up to 5 kg

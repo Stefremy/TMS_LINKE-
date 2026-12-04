@@ -14,7 +14,11 @@ const input=()=>({basis:basis(),previousWeightKg:1,weightKg:6,sellPrice:5.9,buyP
 test('1 kg → 6 kg selects the matching tier, recalculates fuel and preserves recorded extras',()=>{
  const p=pure.planWeightAdjustment(input());assert.equal(p.tier,'Até 10 kg');assert.equal(p.basePrice,9);assert.equal(p.fuelAmount,0.9);assert.equal(p.price,11.4);assert.equal(p.difference,5.5);assert.equal(p.buyPrice,6)
 })
-test('same tier, unchanged/lower readings never cause another charge or automatic refund',()=>{
+test('a lighter tier credits the difference back; extras and fuel follow the lower tier',()=>{
+ const p=pure.planWeightAdjustment({...input(),previousWeightKg:6,weightKg:1.5,sellPrice:11.4,buyPrice:6,basePrice:9,fuelAmount:0.9})
+ assert.equal(p.tier,'Até 2 kg');assert.equal(p.basePrice,4);assert.equal(p.fuelAmount,0.4);assert.equal(p.price,5.9);assert.equal(p.difference,-5.5);assert.equal(p.buyPrice,2)
+})
+test('same tier or unchanged readings never charge nor credit',()=>{
  for(const weightKg of [0.5,1,1.5,2]) assert.equal(pure.planWeightAdjustment({...input(),weightKg}),null)
  assert.equal(pure.planWeightAdjustment({...input(),previousWeightKg:6,weightKg:7,sellPrice:11.4,buyPrice:6,basePrice:9,fuelAmount:0.9}),null)
 })
