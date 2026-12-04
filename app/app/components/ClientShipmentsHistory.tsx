@@ -23,7 +23,7 @@ import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { useClientScope } from "./ClientScope"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
-import { LabelPrintIcon } from "@/components/shipments/LabelPrintIcon"
+import { LabelPrintIcon, withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
@@ -50,6 +50,8 @@ export function ClientShipmentsHistory() {
   const [manifestData, setManifestData] = React.useState<{ fileName: string, base64: string, documents?: CTTDocumentData[] } | null>(null)
   const certificateSelection = useCttCertificateSelection(shipments, currentClient.id)
   const bulkLabels = useBulkLabels()
+  // The printer icon turns green straight away; the server already recorded the print.
+  const markPrinted = (ids: string[]) => { const set = new Set(ids); setShipments(prev => prev.map(s => set.has(s.id) ? withLabelPrint(s, true) : s)) }
   const certificateScope = React.useRef<string | null>(currentClient.id)
   React.useEffect(() => {
     certificateScope.current = currentClient.id
@@ -81,7 +83,7 @@ export function ClientShipmentsHistory() {
     if (!clientCanPrintLabel(envioItem.status)) { toast.error(CLIENT_LABEL_LOCKED_MESSAGE); return }
     const label = await fetchLabelForShipment(envioItem)
     if (label) {
-      printCttLabel(label)
+      if (await printCttLabel(label)) markPrinted([envioItem.id])
     } else {
       toast.error("A etiqueta oficial da transportadora ainda não está disponível para este envio.")
     }
@@ -93,7 +95,7 @@ export function ClientShipmentsHistory() {
     const label = await fetchLabelForShipment(envioItem, ref)
     if (label) {
       const carrier = (envioItem?.transportadora || envioItem?.servico || "").toLowerCase().includes("correos") ? "Correos" : "CTT"
-      await downloadCttLabel(label, `${ref || "envio"}_Etiqueta_${carrier}.pdf`)
+      if (await downloadCttLabel(label, `${ref || "envio"}_Etiqueta_${carrier}.pdf`)) markPrinted([envioItem.id])
     } else {
       toast.error("A etiqueta oficial da transportadora ainda não está disponível para este envio.")
     }
@@ -268,7 +270,7 @@ export function ClientShipmentsHistory() {
         onOpenIncidencia={() => { if (drawerShipment) setSupportShipment(drawerShipment); setDrawerShipment(null) }}
         onUpdateShipment={(updated) => {
           // Only carrier-confirmed fields change here; keep the row's own status/identity.
-          const patch = { parcel_summary: updated.parcel_summary, sell_price: updated.sell_price }
+          const patch = { parcel_summary: updated.parcel_summary, sell_price: updated.sell_price, ...(updated.label_print ? { label_print: updated.label_print } : {}) }
           setShipments(prev => prev.map(s => s.id === updated.id ? { ...s, ...patch } : s))
           setDrawerShipment(current => current && current.id === updated.id ? { ...current, ...patch } : current)
         }}
@@ -373,7 +375,7 @@ export function ClientShipmentsHistory() {
 
       {/* Shipments List Table / Clean State */}
       <div className="bg-[var(--surface-bg)] rounded-2xl sm:rounded-3xl shadow-sm border border-[var(--border-strong)] p-3.5 sm:p-6">
-        <div className="mb-4 border-b border-[var(--border-subtle)] pb-3"><CttCertificateToolbar selection={certificateSelection} page={paginatedShipments} busy={generatingManifest} onGenerate={handleGenerateManifest} labelsBusy={bulkLabels.busy} onLabels={mode => void bulkLabels.run(certificateSelection.labelIds, mode)} /></div>
+        <div className="mb-4 border-b border-[var(--border-subtle)] pb-3"><CttCertificateToolbar selection={certificateSelection} page={paginatedShipments} busy={generatingManifest} onGenerate={handleGenerateManifest} labelsBusy={bulkLabels.busy} onLabels={mode => void bulkLabels.run(certificateSelection.labelIds, mode).then(markPrinted)} /></div>
         {filteredRows.length === 0 ? (
           <div className="py-12 px-4 text-center bg-[var(--surface-muted)] rounded-2xl border border-dashed border-[var(--border-strong)]">
             <Package className="w-10 h-10 text-[var(--text-tertiary)] mx-auto mb-3" />

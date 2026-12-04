@@ -46,6 +46,7 @@ import { getShipmentCarrierLogo } from "@/lib/carrier-logos"
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { CarrierMeasurementsPanel } from '@/components/shipments/CarrierMeasurementsPanel'
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { getShipmentDetailsAction, type ShipmentDetails } from "@/app/actions/shipment-details"
 import { countryNamePt } from "@/lib/i18n/countries"
 
@@ -179,7 +180,7 @@ setTimelineEvents(data || [])
     if (labelLock) { toast.error(labelLock); return }
     const label = await fetchLabelForShipment()
     if (label) {
-      printCttLabel(label)
+      if (await printCttLabel(label) && clientView) onUpdateShipment?.(withLabelPrint(currentShipment, true))
     } else {
       toast.error("A etiqueta oficial da transportadora ainda não está disponível para este envio.")
     }
@@ -194,7 +195,7 @@ setTimelineEvents(data || [])
       const carrier = (currentShipment?.carrier_code || currentShipment?.service_type || currentShipment?.servico || "").toLowerCase().includes("correos")
         ? "Correos"
         : "CTT"
-      await downloadCttLabel(label, `${tracking || "envio"}_Etiqueta_${carrier}.pdf`)
+      if (await downloadCttLabel(label, `${tracking || "envio"}_Etiqueta_${carrier}.pdf`) && clientView) onUpdateShipment?.(withLabelPrint(currentShipment, true))
     } else {
       toast.error("A etiqueta oficial da transportadora ainda não está disponível para este envio.")
     }

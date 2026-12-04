@@ -41,6 +41,7 @@ import { CarrierMeasurementsPanel } from '@/components/shipments/CarrierMeasurem
 import { ShipmentChargeBreakdown } from "@/components/shipments/ShipmentChargeBreakdown"
 import { ShipmentPriceEditor } from "./ShipmentPriceEditor"
 import { codCents } from "@/lib/services/reembolsos/client-cod"
+import { withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 
 interface ShipmentLateralDrawerProps {
   shipment: ShipmentDrawerRecord | null
@@ -197,7 +198,7 @@ export function ShipmentLateralDrawer({
         }
       }
 
-      await downloadCttLabel(labelToDownload, `etiqueta_${carrierCode}.pdf`)
+      if (await downloadCttLabel(labelToDownload, `etiqueta_${carrierCode}.pdf`)) onUpdateShipment?.(withLabelPrint(shipment, true))
     } catch (err) {
       notify.error("Erro ao descarregar etiqueta: " + errorMessage(err))
     } finally {

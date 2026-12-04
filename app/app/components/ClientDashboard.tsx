@@ -58,7 +58,7 @@ import { useClientScope } from "./ClientScope"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
-import { LabelPrintIcon } from "@/components/shipments/LabelPrintIcon"
+import { LabelPrintIcon, withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
 import { useClientMessageCounter } from "./ClientMessages"
@@ -145,6 +145,8 @@ export function ClientDashboard() {
   const [manifestData, setManifestData] = React.useState<{ fileName: string; base64: string; documents?: CTTDocumentData[] } | null>(null)
   const certificateSelection = useCttCertificateSelection(shipments, currentClient.id)
   const bulkLabels = useBulkLabels()
+  // The printer icon turns green straight away; the server already recorded the print.
+  const markPrinted = (ids: string[]) => { const set = new Set(ids); setShipments(prev => prev.map(s => set.has(s.id) ? withLabelPrint(s, true) : s)) }
   const certificateScope = React.useRef<string | null>(currentClient.id)
   React.useEffect(() => {
     certificateScope.current = currentClient.id
@@ -346,7 +348,7 @@ export function ClientDashboard() {
     if (!clientCanPrintLabel(shipmentItem.status)) { toast.error(CLIENT_LABEL_LOCKED_MESSAGE); return }
     const label = await fetchLabelForShipment(shipmentItem)
     if (label) {
-      printCttLabel(label)
+      if (await printCttLabel(label)) markPrinted([shipmentItem.id])
     } else {
       toast.error("A etiqueta oficial da transportadora ainda não está disponível para este envio.")
     }
@@ -358,7 +360,7 @@ export function ClientDashboard() {
     const label = await fetchLabelForShipment(shipmentItem, ref)
     if (label) {
       const carrier = (shipmentItem?.transportadora || shipmentItem?.servico || "").toLowerCase().includes("correos") ? "Correos" : "CTT"
-      await downloadCttLabel(label, `${ref || "envio"}_Etiqueta_${carrier}.pdf`)
+      if (await downloadCttLabel(label, `${ref || "envio"}_Etiqueta_${carrier}.pdf`)) markPrinted([shipmentItem.id])
     } else {
       toast.error("A etiqueta oficial da transportadora ainda não está disponível para este envio.")
     }
@@ -404,7 +406,7 @@ export function ClientDashboard() {
         onOpenIncidencia={() => { if (drawerShipment) setSupportShipment(drawerShipment); setDrawerShipment(null) }}
         onUpdateShipment={(updated) => {
           // Only carrier-confirmed fields change here; keep the row's own status/identity.
-          const patch = { parcel_summary: updated.parcel_summary, sell_price: updated.sell_price }
+          const patch = { parcel_summary: updated.parcel_summary, sell_price: updated.sell_price, ...(updated.label_print ? { label_print: updated.label_print } : {}) }
           setShipments(prev => prev.map(s => s.id === updated.id ? { ...s, ...patch } : s))
           setDrawerShipment(current => current && current.id === updated.id ? { ...current, ...patch } : current)
         }}
@@ -820,7 +822,7 @@ export function ClientDashboard() {
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" disabled={generatingManifest || bulkLabels.busy} onClick={certificateSelection.clear} className="px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:underline disabled:opacity-50">Limpar seleção</button>
-              <BulkLabelButtons selection={certificateSelection} busy={bulkLabels.busy} onLabels={mode => void bulkLabels.run(certificateSelection.labelIds, mode)} />
+              <BulkLabelButtons selection={certificateSelection} busy={bulkLabels.busy} onLabels={mode => void bulkLabels.run(certificateSelection.labelIds, mode).then(markPrinted)} />
               <button type="button" disabled={generatingManifest || bulkLabels.busy || !certificateSelection.certificateIds.length} onClick={() => void handleGenerateManifest(certificateSelection.certificateIds)} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--surface-bg)] px-3.5 py-2 text-xs font-bold text-[var(--accent)] shadow-xs disabled:cursor-not-allowed disabled:opacity-50">
                 <FileCheck2 className="w-3.5 h-3.5" />
                 {generatingManifest ? "A obter certificado..." : `Gerar certificado CTT (${certificateSelection.certificateIds.length})`}

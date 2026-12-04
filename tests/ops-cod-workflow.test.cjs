@@ -87,7 +87,7 @@ test('divergent source values block a payment and simultaneous confirmations can
  assert.equal((await service.loadClientCodPage(h.db.client,T,A)).payout.pendingCents,0)
 })
 
-test('workspace shows delivered collections, groups available money by shop, and requires explicit payment confirmation with a reference',async()=>{
+test('workspace shows undelivered collections in Todos, delivered ones in Por receber, groups available money by shop, and requires explicit payment confirmation with a reference',async()=>{
  const h=fixture(),request=await service.requestClientCodPayout(h.db.client,client,A),data=await workflow.loadOpsCodWorkflow(h.db.client,T)
  const jsx=(type,props)=>({type,props:props||{}}),flat=n=>Array.isArray(n)?n.flatMap(flat):n&&typeof n==='object'?[n,...flat(n.props.children)]:[],text=n=>Array.isArray(n)?n.map(text).join(''):n&&typeof n==='object'?text(n.props.children):String(n??'')
  let cursor=0;const slots=[],calls=[]
@@ -95,7 +95,18 @@ test('workspace shows delivered collections, groups available money by shop, and
  const view=createLoader({'react':React,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({refresh(){}})},'./ReembolsosClient':{default:'excel'},'@/app/actions/ops-client-cod':{prepareOpsCodPaymentAction:async()=>{},setOpsCodDisputeAction:async()=>{},recordOpsCodPaymentAction:async(...args)=>{calls.push(args)}}})('app/ops/tesouraria/reembolsos/ReembolsosWorkspace.tsx').ReembolsosWorkspace
  const render=()=>{cursor=0;return view({data,error:'',batches:[],initialPeriod:{from:'2026-10-01',to:'2026-10-31'}})}
  const click=label=>flat(render()).find(n=>n.type==='button'&&text(n).startsWith(label)).props.onClick()
+ // Todos: COD shipments still on the way; once delivered they move to «Por receber — CTT».
+ assert.match(text(render()),/TRACK-new/);assert.match(text(render()),/Aguarda entrega/);assert.doesNotMatch(text(render()),/TRACK-awaiting/)
+ click('Por receber')
  assert.match(text(render()),/TRACK-awaiting/);assert.doesNotMatch(text(render()),/TRACK-new/)
+ // Optional grouped view: one box per client with its count and total; Lista returns to the flat table.
+ click('Agrupar por cliente')
+ const boxes=flat(render()).filter(n=>n.type==='details'&&/Loja/.test(text(n)))
+ assert.ok(boxes.length>=1);assert.match(text(boxes[0]),/Loja A/);assert.match(text(boxes[0]),/TRACK-awaiting/);assert.match(text(boxes[0]),/cobrança/)
+ assert.equal(flat(boxes[0]).some(n=>n.type==='th'&&text(n)==='Cliente'),false,'the client is in the box header, not repeated per row')
+ click('Lista')
+ assert.equal(flat(render()).some(n=>n.type==='details'&&/Loja A/.test(text(n))),false)
+ assert.match(text(render()),/TRACK-awaiting/)
  click('Disponível para solicitar')
  assert.match(text(render()),/TRACK-other/);assert.doesNotMatch(text(flat(render()).find(n=>n.type==='tbody')),/TRACK-available/)
  click('Solicitados');click('Registar pagamento')
