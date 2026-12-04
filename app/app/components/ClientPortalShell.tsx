@@ -1,6 +1,5 @@
 import * as React from "react"
 import Link from "next/link"
-import Image from "next/image"
 import { LogOut, HelpCircle } from "lucide-react"
 
 import { Suspense } from "react"
@@ -14,6 +13,7 @@ import { ClientScopeProvider } from "./ClientScope"
 import { ClientAnnouncements } from "./ClientAnnouncements"
 import { ClientMessagesProvider } from "./ClientMessages"
 import { ClientMobileNav } from "./ClientMobileNav"
+import { ClientBrandLogo } from "./ClientBrandLogo"
 import { ClientSupportCard } from "./ClientSupportRequest"
 import { DashboardBackdrop } from "@/app/ops/components/DashboardBackdrop"
 import backdropStyles from "@/app/ops/components/DashboardBackdrop.module.css"
@@ -47,7 +47,7 @@ export function ClientPortalShell({ children, store, isSuspended = false, access
           {/* Logo Area */}
           <div className="pt-7 pb-5 px-5">
             <div className="flex flex-col">
-              <Image src="/Linke-logo.png" alt="Linke" width={100} height={30} className="object-contain" style={{ height: "auto" }} preload />
+              <ClientBrandLogo width={100} height={30} preload centered />
               <span className="text-[var(--text-tertiary)] text-xs font-semibold tracking-wider mt-2 uppercase">Portal do Cliente</span>
             </div>
           </div>

@@ -13,6 +13,7 @@ function clientNavSections(basePath: string) {
       category: "Principal",
       items: [
         { href: basePath, label: "Painel Principal", icon: Home },
+        { href: `${basePath}/mensagens`, label: "Caixa de Entrada", icon: Inbox },
       ],
     },
     {
@@ -38,7 +39,6 @@ function clientNavSections(basePath: string) {
     {
       category: "Conta",
       items: [
-        { href: `${basePath}/mensagens`, label: "Caixa de Entrada", icon: Inbox },
         { href: `${basePath}/integracoes`, label: "Lojas & Webservices", icon: ShoppingBag },
       ],
     },

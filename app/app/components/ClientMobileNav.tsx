@@ -3,7 +3,7 @@
 import * as React from "react"
 import { MobileDrawer } from "@/components/ui/mobile-drawer"
 import Link from "next/link"
-import Image from "next/image"
+import { ClientBrandLogo } from "./ClientBrandLogo"
 import { usePathname } from "next/navigation"
 import {
   Menu,
@@ -68,15 +68,7 @@ export function ClientMobileNav() {
           </button>
 
           <Link href={basePath} className="flex items-center gap-2 min-w-0">
-            <Image
-              src="/Linke-logo.png"
-              alt="Linke"
-              width={85}
-              height={22}
-              className="object-contain shrink-0"
-              style={{ height: "auto" }}
-              priority
-            />
+            <ClientBrandLogo width={85} height={22} className="shrink-0" preload />
             <span className="hidden min-[440px]:inline text-[10px] font-bold text-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 rounded-full border border-[rgba(18,138,71,0.2)] truncate max-w-[130px]">
               {client.short_name}
             </span>
@@ -100,14 +92,7 @@ export function ClientMobileNav() {
           {/* Header */}
           <div className={`tms-drawer-header shrink-0 p-4 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--surface-muted)]/50 ${sidebarStyles.mobilePattern}`}>
             <div className="flex flex-col">
-              <Image
-                src="/Linke-logo.png"
-                alt="Linke"
-                width={100}
-                height={26}
-                className="object-contain"
-                style={{ height: "auto" }}
-              />
+              <ClientBrandLogo width={100} height={26} />
               <span className="text-[var(--text-tertiary)] text-[9px] font-bold tracking-wider mt-1 uppercase">
                 Portal do Cliente
               </span>
