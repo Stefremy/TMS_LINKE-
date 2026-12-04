@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Home, FileText, Search, Plus, UserCheck, CreditCard, Inbox, MapPin, Banknote, Plane, ShoppingBag, ShoppingCart, CalendarDays } from "lucide-react"
+import { Home, FileText, Search, Plus, UserCheck, CreditCard, Inbox, MapPin, Banknote, Plane, ShoppingBag, ShoppingCart, CalendarDays, Scale } from "lucide-react"
 import { useClientScope } from "./ClientScope"
 import { ClientMessageBell, useClientMessageCounter } from "./ClientMessages"
 
@@ -34,6 +34,7 @@ function clientNavSections(basePath: string) {
         { href: `${basePath}/reembolsos`, label: "Reembolsos", icon: Banknote },
         { href: `${basePath}/faturas`, label: "Faturas e Extratos", icon: FileText },
         { href: `${basePath}/carregamentos`, label: "Carregamentos", icon: CreditCard },
+        { href: `${basePath}/ajustes`, label: "Histórico de Ajustes", icon: Scale },
       ],
     },
     {

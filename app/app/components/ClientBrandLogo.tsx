@@ -6,7 +6,22 @@ import { useClientScope } from "./ClientScope"
 import { clearWhiteBackground } from "@/lib/client-portal/logo-background"
 
 /** Cleaned logo per source URL: "" means keep the original. Survives page navigation. */
-const cache = new Map<string, string>()
+const cache = new Map<string, Promise<string>>()
+
+function cleanLogo(source: string): Promise<string> {
+  let pending = cache.get(source)
+  if (!pending) {
+    pending = new Promise(resolve => {
+      const img = new window.Image()
+      img.crossOrigin = "anonymous"
+      img.onload = () => resolve(whiteToTransparent(img))
+      img.onerror = () => resolve("")
+      img.src = source
+    })
+    cache.set(source, pending)
+  }
+  return pending
+}
 
 function whiteToTransparent(img: HTMLImageElement): string {
   try {
@@ -43,19 +58,13 @@ export function ClientBrandLogo({ width, height, className = "", preload, center
   const { client } = useClientScope()
   const [failed, setFailed] = React.useState(false)
   const source = client.logo_url?.trim()
-  const [cleaned, setCleaned] = React.useState(() => (source && cache.get(source)) || null)
+  // Starts empty on server and client alike; the cleaned logo swaps in after hydration.
+  const [cleaned, setCleaned] = React.useState<string | null>(null)
 
   React.useEffect(() => {
-    if (!source || cache.has(source)) return
+    if (!source) return
     let cancelled = false
-    const img = new window.Image()
-    img.crossOrigin = "anonymous"
-    img.onload = () => {
-      const result = whiteToTransparent(img)
-      cache.set(source, result)
-      if (!cancelled) setCleaned(result)
-    }
-    img.src = source
+    cleanLogo(source).then(result => { if (!cancelled) setCleaned(result || null) })
     return () => { cancelled = true }
   }, [source])
 
