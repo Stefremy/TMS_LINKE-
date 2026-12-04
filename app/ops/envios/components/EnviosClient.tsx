@@ -508,7 +508,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                         </button>
                         <OnlineOrderIcon order={envio.onlineOrder} />
                         <CodIcon shipment={envio.rawShipment} />
-<LabelPrintIcon shipment={envio.rawShipment} staffView />
+                        <LabelPrintIcon shipment={envio.rawShipment} staffView />
                         <span className="px-1.5 py-0.2 bg-[var(--accent)] text-white text-[8px] font-bold rounded uppercase">
                           {envio.trk?.tag || "A01"}
                         </span>
@@ -666,7 +666,6 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                     </button>
                     <OnlineOrderIcon order={envio.onlineOrder} />
                     <CodIcon shipment={envio.rawShipment} />
-<LabelPrintIcon shipment={envio.rawShipment} staffView />
                     </div>
                     <span className="text-[var(--text-tertiary)] text-[12px]">{envio.trk?.date}</span>
                     {envio.trk?.ref && envio.trk.ref !== envio.trk.id && (
@@ -780,9 +779,13 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                     )
                     return (
                       <div className="flex flex-col gap-1 items-start">
-                        <Badge variant={cfg.badgeVariant} className={getMutedShipmentBadgeClass(cfg.badgeVariant)}>
-                          {cfg.label}
-                        </Badge>
+                        <div className="flex items-center gap-2.5">
+                          {/* Did the client print or download the label in the app? Before the badge, so every row's icon lines up. */}
+                          <LabelPrintIcon shipment={envio.rawShipment} staffView />
+                          <Badge variant={cfg.badgeVariant} className={getMutedShipmentBadgeClass(cfg.badgeVariant)}>
+                            {cfg.label}
+                          </Badge>
+                        </div>
                         {isBilled && (
                           <span 
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#EEF0F1] text-[#626B70] border border-[#D7DCDF] shadow-2xs"
