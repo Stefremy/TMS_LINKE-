@@ -58,6 +58,7 @@ import { useClientScope } from "./ClientScope"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { LabelPrintIcon } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
 import { useClientMessageCounter } from "./ClientMessages"
@@ -65,7 +66,8 @@ import { generateCttAcceptanceCertificateAction, downloadCttAcceptanceCertificat
 import { ManifestDocuments } from "@/components/manifest-documents"
 import type { CTTDocumentData } from "@/lib/services/ctt/ctt-types"
 import { canSelectCttCertificate, canDownloadCttCertificate, hasCttClosure } from "@/lib/services/ctt/certificate-status"
-import { useCttCertificateSelection, CttCertificateCheckbox } from "@/components/shipments/CttCertificateControls"
+import { useCttCertificateSelection, CttCertificateCheckbox, BulkLabelButtons } from "@/components/shipments/CttCertificateControls"
+import { useBulkLabels } from "@/components/shipments/useBulkLabels"
 import type { ClientMessage, MessagePage } from "@/lib/client-messages/types"
 import { PageSizeSelect } from "./PageSizeSelect"
 import { clientGreeting } from "@/lib/greeting"
@@ -142,6 +144,7 @@ export function ClientDashboard() {
   const [supportShipment, setSupportShipment] = React.useState<ShipmentRecord | null>(null)
   const [manifestData, setManifestData] = React.useState<{ fileName: string; base64: string; documents?: CTTDocumentData[] } | null>(null)
   const certificateSelection = useCttCertificateSelection(shipments, currentClient.id)
+  const bulkLabels = useBulkLabels()
   const certificateScope = React.useRef<string | null>(currentClient.id)
   React.useEffect(() => {
     certificateScope.current = currentClient.id
@@ -808,18 +811,19 @@ export function ClientDashboard() {
           </div>
         </div>
 
-        {/* Bulk CTT acceptance certificate: one CTT batch, one sheet for the driver */}
+        {/* Bulk actions on the selection: labels in one PDF, CTT certificate in one batch */}
         {certificateSelection.selectedIds.length > 0 && (
-          <div role="region" aria-label="Envios selecionados para certificado de aceitação" className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--accent-soft)] px-5 py-3 sm:px-6">
+          <div role="region" aria-label="Envios selecionados" className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--accent-soft)] px-5 py-3 sm:px-6">
             <p className="text-xs text-[var(--text-primary)]">
-              <strong>{certificateSelection.selectedIds.length}</strong> {certificateSelection.selectedIds.length === 1 ? "envio CTT selecionado" : "envios CTT selecionados"}
-              <span className="text-[var(--text-secondary)]"> · serão fechados juntos num único certificado de aceitação</span>
+              <strong>{certificateSelection.selectedIds.length}</strong> {certificateSelection.selectedIds.length === 1 ? "envio selecionado" : "envios selecionados"}
+              <span className="text-[var(--text-secondary)]"> · etiquetas num só PDF; os envios CTT fecham juntos num único certificado</span>
             </p>
-            <div className="flex items-center gap-2">
-              <button type="button" disabled={generatingManifest} onClick={certificateSelection.clear} className="px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:underline disabled:opacity-50">Limpar seleção</button>
-              <button type="button" disabled={generatingManifest} onClick={() => void handleGenerateManifest(certificateSelection.selectedIds)} className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={generatingManifest || bulkLabels.busy} onClick={certificateSelection.clear} className="px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:underline disabled:opacity-50">Limpar seleção</button>
+              <BulkLabelButtons selection={certificateSelection} busy={bulkLabels.busy} onLabels={mode => void bulkLabels.run(certificateSelection.labelIds, mode)} />
+              <button type="button" disabled={generatingManifest || bulkLabels.busy || !certificateSelection.certificateIds.length} onClick={() => void handleGenerateManifest(certificateSelection.certificateIds)} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--surface-bg)] px-3.5 py-2 text-xs font-bold text-[var(--accent)] shadow-xs disabled:cursor-not-allowed disabled:opacity-50">
                 <FileCheck2 className="w-3.5 h-3.5" />
-                {generatingManifest ? "A obter certificado..." : `Gerar certificado de aceitação (${certificateSelection.selectedIds.length})`}
+                {generatingManifest ? "A obter certificado..." : `Gerar certificado CTT (${certificateSelection.certificateIds.length})`}
               </button>
             </div>
           </div>
@@ -894,6 +898,7 @@ export function ClientDashboard() {
                           <span className="truncate">{primaryDisplay}</span>
                           <OnlineOrderIcon order={onlineOrderFor(shipment)} />
                           <CodIcon shipment={shipment} />
+<LabelPrintIcon shipment={shipment} />
                         </button>
                         {secondaryDisplay && (
                           <div className="font-mono text-xs text-[var(--text-tertiary)] truncate">
@@ -940,7 +945,7 @@ export function ClientDashboard() {
                       <div className="flex items-baseline gap-2">
                         <span className="font-bold font-mono text-[var(--text-primary)]">
                           {shipment.sell_price ? <ShipmentPriceHover shipmentId={String(shipment.id)} sellPrice={shipment.sell_price}>{`${Number(shipment.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
-                          <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone className="ml-1.5 align-middle" />
+                          <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone clientView className="ml-1.5 align-middle" />
                         </span>
                         <span className="text-xs text-[var(--text-tertiary)]">{dateStr}</span>
                       </div>
@@ -1016,12 +1021,12 @@ export function ClientDashboard() {
                 <tr>
                   <th className="w-10 py-3.5 pl-3 pr-0">
                     {(() => {
-                      const selectable = paginatedShipments.filter(canSelectCttCertificate)
-                      if (!selectable.length) return <span className="sr-only">Selecionar para certificado de aceitação</span>
+                      const selectable = paginatedShipments.filter(item => canSelectCttCertificate(item) || clientCanPrintLabel(item.status))
+                      if (!selectable.length) return <span className="sr-only">Selecionar envios</span>
                       const allSelected = selectable.every(item => certificateSelection.selectedIds.includes(item.id))
                       return (
-                        <label className="inline-flex min-h-9 min-w-9 items-center justify-center" title="Selecionar todos os envios CTT por fechar desta página">
-                          <input type="checkbox" checked={allSelected} disabled={generatingManifest} onChange={() => certificateSelection.togglePage(paginatedShipments)} aria-label="Selecionar todos os envios CTT por fechar desta página" className="h-4 w-4 accent-[var(--accent)]" />
+                        <label className="inline-flex min-h-9 min-w-9 items-center justify-center" title="Selecionar os envios desta página (etiquetas ou certificado)">
+                          <input type="checkbox" checked={allSelected} disabled={generatingManifest || bulkLabels.busy} onChange={() => certificateSelection.togglePage(paginatedShipments)} aria-label="Selecionar os envios desta página" className="h-4 w-4 accent-[var(--accent)]" />
                         </label>
                       )
                     })()}
@@ -1086,6 +1091,7 @@ export function ClientDashboard() {
                                 <span>{primaryDisplay}</span>
                                 <OnlineOrderIcon order={onlineOrderFor(shipment)} />
                                 <CodIcon shipment={shipment} />
+<LabelPrintIcon shipment={shipment} />
                               </button>
                               {secondaryDisplay && (
                                 <div className="flex items-center gap-1 font-mono text-xs font-semibold text-[var(--text-secondary)] mt-0.5" title={isCorreos ? "Expedición / Rastreio Correos Express" : "Objeto / Guia CTT Expresso"}>
@@ -1136,7 +1142,7 @@ export function ClientDashboard() {
                       {/* Valor */}
                       <td className="py-4 px-5 font-mono font-bold text-[var(--text-primary)]">
                         {shipment.sell_price ? <ShipmentPriceHover shipmentId={String(shipment.id)} sellPrice={shipment.sell_price}>{`${Number(shipment.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "—"}
-                        <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone className="ml-1.5 align-middle" />
+                        <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone clientView className="ml-1.5 align-middle" />
                       </td>
 
                       {/* Estado */}

@@ -56,14 +56,14 @@ test('a closed shipment modal is safe and manual FedEx shows an informational li
   '@/app/actions/shipments':{},'@/app/actions/ctt':{},'@/lib/label-utils':{},'@/lib/official-shipment-label':{},'./ShipmentNotesSection':{ShipmentNotesSection:()=>null},
   '@/lib/carrier-logos':{getCarrierLogo:()=>null,getShipmentCarrierLogo:()=>null},
   '@/components/ui/confirm-dialog':{confirmAction:async()=>true},'@/components/ui/use-dialog-a11y':{useDialogA11y:()=>({})},'@/lib/status-helpers':{getShipmentStatusConfig:()=>({label:'Pendente'})},
-  '@/lib/services/ctt/ctt-types':{},'@/components/shipments/CarrierMeasurementsPanel':{CarrierMeasurementsPanel:()=>null},'@/components/shipments/ShipmentChargeBreakdown':{ShipmentChargeBreakdown:()=>null},
+  '@/lib/services/ctt/ctt-types':{},'@/components/shipments/CarrierMeasurementsPanel':{CarrierMeasurementsPanel:()=>null},'@/components/shipments/ShipmentChargeBreakdown':{ShipmentChargeBreakdown:()=>null},'@/app/actions/shipment-details':{getShipmentDetailsAction:async()=>null},'@/components/shipments/CodIcon':{CodIcon:()=>null},
   sonner:{toast:Object.assign(()=>{},{success(){},error(){},info(){},warning(){}})},
  })('app/app/components/ClientShipmentDetailModal.tsx')
  const render=shipment=>renderToStaticMarkup(React.createElement(ClientShipmentDetailModal,{shipment,onClose(){}}))
  assert.equal(render(null),'')
  assert.equal(render(undefined),'')
  const markup=render({id:ID,tracking_number:'COT-FIXTURE',carrier_tracking_number:'123456789012',carrier_code:'correos',ops_substatus:'tracking_fedex_externo'})
- assert.match(markup,/Tracking informativo/);assert.match(markup,/Acompanhar na FedEx/)
+ assert.match(markup,/Tracking FedEx/);assert.match(markup,/Número registado pela equipa Linke/);assert.match(markup,/Acompanhar na FedEx/)
  assert.doesNotMatch(markup,/Sincronizado com API|>Sincronizar<|preenchido automaticamente|Progresso do Envio na Rede/)
 })
 

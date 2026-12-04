@@ -28,7 +28,7 @@ test('enabling still requires complete preview, email and scheduler configuratio
 test('a scheduled run with automation disabled issues no invoices, sends no emails and writes no billing records',async()=>{
  const db=fakeSupabase({recurring_statement_settings:[{tenant_id:tenant,enabled:false,anchor_date:'2026-10-16'}]})
  const forbidden=()=>{throw Error('Unexpected financial or email operation')}
- const load=createLoader({'@/lib/supabase/server':{createAdminClient:()=>db.createAdminClient()},'@/lib/billing/recurring-invoices':{ensureRecurringInvoice:forbidden,recurringInvoiceAttachment:forbidden},'@/lib/email/resend':{sendEmail:forbidden},'@/lib/services/billing/statement-pdf':{generateStatementPdfBuffer:forbidden}})
+ const load=createLoader({'@/lib/supabase/server':{createAdminClient:()=>db.createAdminClient()},'@/lib/billing/recurring-invoices':{ensureRecurringInvoice:forbidden,recurringInvoiceAttachment:forbidden},'@/lib/email/resend':{sendEmail:forbidden},'@/lib/services/billing/statement-pdf':{generateStatementPdfBuffer:forbidden},'@/lib/services/billing/statement-excel':{generateStatementExcelBuffer:forbidden}})
  const result=await load('lib/billing/recurring-statements.ts').runRecurringStatements(new Date('2026-10-30T12:00:00Z'))
  assert.equal(result.generated,0);assert.equal(result.sent,0);assert.deepEqual(result.errors,[])
  assert.equal(db.writes.length,0)

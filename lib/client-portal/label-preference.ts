@@ -3,17 +3,18 @@
 import { useCallback, useSyncExternalStore } from "react"
 
 /** What the client portal does with the label right after a shipment is created. */
-export type LabelPreference = "download" | "print" | "manual"
+export type LabelPreference = "download" | "print" | "manual" | "later"
 
 export const LABEL_PREFERENCES: { id: LabelPreference; title: string; description: string }[] = [
   { id: "download", title: "Descarregar PDF", description: "O PDF da etiqueta é descarregado automaticamente ao emitir o envio." },
   { id: "print", title: "Abrir para imprimir", description: "A etiqueta abre num novo separador, pronta a imprimir, sem ficar guardada nas transferências." },
   { id: "manual", title: "Perguntar sempre", description: "Nada abre sozinho. Escolhe Descarregar ou Imprimir depois de emitir o envio." },
+  { id: "later", title: "Imprimir depois, em massa", description: "O envio é criado com o tracking real da transportadora, sem abrir nem descarregar a etiqueta. Mais tarde, selecione vários envios no Painel ou no Histórico e imprima ou descarregue todas as etiquetas num só PDF." },
 ]
 
 const DEFAULT_PREFERENCE: LabelPreference = "download"
 const key = (clientId: string) => `linke:label-preference:${clientId}`
-const isPreference = (value: unknown): value is LabelPreference => value === "download" || value === "print" || value === "manual"
+const isPreference = (value: unknown): value is LabelPreference => value === "download" || value === "print" || value === "manual" || value === "later"
 
 /** Stored per browser: printing depends on the device and printer being used. */
 export function readLabelPreference(clientId: string): LabelPreference {

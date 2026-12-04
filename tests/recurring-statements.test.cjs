@@ -89,6 +89,7 @@ function harness({ invoiceReady = true, invoicePdfFailure = false, failure = fal
     '@/lib/supabase/server': { createAdminClient: () => api },
     '@/lib/email/resend': { sendEmail: async payload => { emails.push(payload); return failure ? { success: false, error: 'offline' } : { success: true, data: { id: 'provider-123' } } } },
     '@/lib/services/billing/statement-pdf': { generateStatementPdfBuffer: async () => { pdfCalls++; return Buffer.from('mock-pdf') } },
+    '@/lib/services/billing/statement-excel': { generateStatementExcelBuffer: async () => Buffer.from('mock-xlsx') },
   })
   return { ...load('lib/billing/recurring-statements.ts'), db, api, cycle, emails, rpcs, get pdfCalls() { return pdfCalls } }
 }
@@ -96,7 +97,8 @@ test('a successful delivery persists the payload before sending, records acknowl
   const h = harness()
   assert.equal((await h.deliverPeriodStatement(TENANT, 'cycle-id', client)).status, 'sent')
   assert.equal(h.emails.length, 1)
-  assert.equal(h.emails[0].attachments.length, 2)
+  // Invoice first, then the statement as PDF and as Excel.
+  assert.deepEqual(h.emails[0].attachments.map(a => a.filename.split('.').pop()), ['pdf', 'pdf', 'xlsx'])
   assert.equal(h.emails[0].attachments[0].filename, 'Fatura.pdf')
   assert.match(h.emails[0].subject, /FT 2026\/123/)
   assert.equal(h.emails[0].idempotencyKey, `period-statement/${TENANT}/cycle-id`)
@@ -202,7 +204,7 @@ test('closed empty periods advance the cursor without sending or creating accoun
   } }
   const load = createLoader({ '@/lib/billing/recurring-invoices': {}, '@/lib/supabase/server': { createAdminClient: () => api },
     '@/lib/email/resend': { sendEmail: () => { throw Error('Empty periods must not email') } },
-    '@/lib/services/billing/statement-pdf': {} })
+    '@/lib/services/billing/statement-pdf': {}, '@/lib/services/billing/statement-excel': {} })
   const { runRecurringStatements } = load('lib/billing/recurring-statements.ts')
   const result = await runRecurringStatements(new Date('2026-10-16T10:00:00Z'))
   assert.deepEqual(periods, [['2026-09-25','2026-10-02'],['2026-10-02','2026-10-09'],['2026-10-09','2026-10-16']])

@@ -80,6 +80,7 @@ test('manual billing page excludes cancelled test fixtures and drafts while keep
     './RecurringStatementsPanel':{RecurringStatementsPanel:()=>null},
     './BillingPlanningPanel':{BillingPlanningPanel:()=>null},
     '@/lib/billing/statistics-data':{loadBillingStatistics:async()=>({invoices:[]})},
+    '@/app/actions/saft':{getSaftHistoryAction:async()=>[]},
   })
   const page=await load('app/ops/faturacao/contas-corrente/page.tsx').default({searchParams:Promise.resolve({from:'2026-10-01',to:'2026-10-30',grouping:'detailed'})})
   assert.deepEqual(page.props.children.props.initialSelection,{startDate:'2026-10-01',endDate:'2026-10-30',grouping:'detailed'})
@@ -207,8 +208,8 @@ test('Each mounted invoice button owns its loading state, from either row and af
     'lucide-react':new Proxy({},{get:(_,name)=>String(name)}),
     '../notas-credito/components/CreditNoteButton':{CreditNoteButton:()=>null},
     './MoloniConnectModal':{MoloniConnectModal:'modal'},
-    // The issue dialog answers with the chosen deadline, or null when cancelled.
-    './IssueInvoiceDialog':{useIssueInvoiceDialog:()=>({ask:async()=>confirmIssue?3:null,dialog:null})},
+    // The issue dialog answers with the chosen options (document, deadline, date), or null when cancelled.
+    './IssueInvoiceDialog':{useIssueInvoiceDialog:()=>({ask:async()=>confirmIssue?{paymentDays:3}:null,dialog:null})},
     '@/app/actions/moloni':{emitInvoiceAction:(clientId,_ids,_skip,_group,_proForma,options)=>{calls.push(clientId);issueOptions.push(options);return new Promise((resolve,reject)=>{resolveAction=resolve;rejectAction=reject})}},
   })
   const Component=load('app/ops/faturacao/contas-corrente/ContasCorrenteClient.tsx').default
@@ -535,11 +536,12 @@ test('Teste and Produção can use separate Moloni applications: each token is r
     assert.equal(grants[0].get('client_id'),`${environment}-app`);assert.equal(grants[0].get('redirect_uri'),moloniAppRedirectUri(environment))
   }
 })
-test('without environment-specific variables both environments keep the shared Moloni application',()=>{
+test('without environment-specific variables Teste keeps the shared Moloni application and Produção borrows nothing',()=>{
   const {moloniAppCredentials}=createLoader({})('lib/moloni/app-credentials.ts')
-  for(const k of ['MOLONI_TEST_CLIENT_ID','MOLONI_TEST_CLIENT_SECRET','MOLONI_LIVE_CLIENT_ID','MOLONI_LIVE_CLIENT_SECRET'])delete process.env[k]
+  for(const k of ['MOLONI_TEST_CLIENT_ID','MOLONI_TEST_CLIENT_SECRET','MOLONI_LIVE_CLIENT_ID','MOLONI_LIVE_CLIENT_SECRET','MOLONI_LIVE_DEVELOPER_ID'])delete process.env[k]
   assert.equal(moloniAppCredentials('test').clientId,process.env.MOLONI_CLIENT_ID||'518600300')
-  assert.deepEqual(moloniAppCredentials('live'),moloniAppCredentials('test'))
+  // A Produção token can only be renewed by its own app: never the shared sandbox credentials.
+  assert.deepEqual(moloniAppCredentials('live'),{clientId:'',clientSecret:'',developerId:''})
 })
 
 test('the configured series is checked against the connected company: Teste falls back to its active series, Produção refuses',async()=>{

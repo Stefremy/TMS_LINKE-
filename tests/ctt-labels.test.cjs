@@ -51,13 +51,15 @@ function retrieval({snapshot={},native={},otherOwner=false,role='client'}={}){
 test('stored carrier PDFs can be retrieved from the audit documents with the same tracking number',async()=>{
  const h=retrieval({snapshot:{ctt_documents:[{FileName:'guia.pdf',File:pdf}]}})
  assert.equal(await h.api.fetchShipmentLabel(id),pdf)
- assert.equal(h.db.writes.length,0)
- assert.ok(h.db.queries.every(q=>q.filters.some(f=>f.field==='tenant_id'&&f.value===tenant)))
+ // Reading a label changes nothing; it only records that it was printed (list marker).
+ assert.deepEqual(h.db.writes.map(w=>[w.kind,w.value.action,w.value.details.shipment_id]),[['insert','shipment_label_printed',id]])
+ assert.ok(h.db.queries.every(q=>q.write?.kind==='insert'?q.write.value.tenant_id===tenant:q.filters.some(f=>f.field==='tenant_id'&&f.value===tenant)))
 })
 test('stored carrier PDFs can be retrieved from rawResponse.ShipmentData[0].DocumentsList',async()=>{
  const h=retrieval({snapshot:{rawResponse:{ShipmentData:[{FirstObject:'CE000000001PT',LabelList:[],DocumentsList:[{FileName:'CE000000001PT.pdf',File:pdf}]}]}}})
  assert.equal(await h.api.fetchShipmentLabel(id),pdf)
- assert.equal(h.db.writes.length,0)
+ // Reading a label changes nothing; it only records that it was printed (list marker).
+ assert.deepEqual(h.db.writes.map(w=>[w.kind,w.value.action,w.value.details.shipment_id]),[['insert','shipment_label_printed',id]])
 })
 test('a client cannot print after the first status update, even through a stale saved reference; staff can until delivery',async()=>{
  const saved={ctt_documents:[{FileName:'guia.pdf',File:pdf}],status:'pendente'}

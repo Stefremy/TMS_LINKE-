@@ -40,7 +40,7 @@ test('an unavailable source is not converted into fabricated zero invoices or pr
 test('manual billing projection skips empty closed periods, honors issued shipment IDs, and stops on unbilled closed work without writing anything',async()=>{
  const tenant='tenant',client='client'
  const base={id:client,billing_type:'conta_corrente',is_active:true,payment_terms:'A 7 dias',created_at:'2026-10-01'}
- function harness(shipments,logs=[]){const db=fakeSupabase({clients:[{id:client,tenant_id:tenant}],audit_log:[{id:'profile',tenant_id:tenant,action:'client_data',created_at:'2026-10-01',details:base},...logs],recurring_statement_settings:[{tenant_id:tenant,enabled:false,anchor_date:'2026-10-01'}],recurring_statement_cycles:[],shipments});const load=createLoader({'@/lib/supabase/server':{createAdminClient:()=>db.createAdminClient()},'@/lib/billing/recurring-invoices':{},'@/lib/email/resend':{},'@/lib/services/billing/statement-pdf':{}});return{db,read:load('lib/billing/recurring-statements.ts').recurringPlanningPreview}}
+ function harness(shipments,logs=[]){const db=fakeSupabase({clients:[{id:client,tenant_id:tenant}],audit_log:[{id:'profile',tenant_id:tenant,action:'client_data',created_at:'2026-10-01',details:base},...logs],recurring_statement_settings:[{tenant_id:tenant,enabled:false,anchor_date:'2026-10-01'}],recurring_statement_cycles:[],shipments});const load=createLoader({'@/lib/supabase/server':{createAdminClient:()=>db.createAdminClient()},'@/lib/billing/recurring-invoices':{},'@/lib/email/resend':{},'@/lib/services/billing/statement-pdf':{},'@/lib/services/billing/statement-excel':{}});return{db,read:load('lib/billing/recurring-statements.ts').recurringPlanningPreview}}
  const ship=(id,date)=>({id,tenant_id:tenant,client_id:client,created_at:date,status:'delivered',sell_price:5})
  const h=harness([ship('old','2026-10-02'),ship('current','2026-10-29')],[{id:'invoice',tenant_id:tenant,action:'billing_statement',created_at:'2026-10-03',details:{moloni_document_id:123,shipment_ids:['old']}}])
  const result=await h.read(tenant,today)
@@ -55,11 +55,14 @@ test('manual billing projection skips empty closed periods, honors issued shipme
 
 test('the agenda UI exposes overdue and unknown invoices separately and lets staff choose a longer planning window',()=>{
  let cursor=0;const slots=[]
- const React={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return [slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v}]},useMemo:fn=>fn(),useEffect(){}}
+ const React={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return [slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v}]},useMemo:fn=>fn(),useEffect(){},useTransition:()=>[false,fn=>fn()]}
  const jsx=(type,props)=>({type,props:props||{}})
  const flat=n=>Array.isArray(n)?n.flatMap(flat):n&&typeof n==='object'?[n,...flat(n.props.children)]:[]
  const text=n=>Array.isArray(n)?n.map(text).join(''):n&&typeof n==='object'?text(n.props.children):String(n??'')
- const Panel=createLoader({react:React,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({refresh(){}})},'lucide-react':new Proxy({},{get:(_,p)=>p})})('app/ops/faturacao/contas-corrente/BillingPlanningPanel.tsx').BillingPlanningPanel
+ const Panel=createLoader({react:React,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({refresh(){}})},'lucide-react':new Proxy({},{get:(_,p)=>p}),
+  // Server actions and child panels the agenda now hosts; this test only reads the agenda itself.
+  '@/app/actions/moloni':{getInvoiceTotalsWithVatAction:async()=>({})},'@/app/actions/saft':{markSaftSentAction:async()=>({})},
+  './DocumentArchive':{DocumentArchive:()=>null},'./AnimatedDisclosure':{AnimatedDisclosure:({children})=>children}})('app/ops/faturacao/contas-corrente/BillingPlanningPanel.tsx').BillingPlanningPanel
  const props={statistics:{today,invoices:[invoice('late','2026-10-29'),invoice('future','2026-11-10'),invoice('missing',null)]},recurring:preview}
  const render=()=>{cursor=0;return Panel(props)}
  const header=()=>flat(render()).find(n=>n.type==='button'&&n.props['aria-controls']==='billing-planning-details')

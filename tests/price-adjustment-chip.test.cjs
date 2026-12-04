@@ -62,3 +62,13 @@ test('client history lists manual adjustments even without a message, never thei
   assert.equal(rows.length, 1); assert.equal(rows[0].kind, 'price'); assert.equal(rows[0].difference, -0.8); assert.equal(rows[0].tracking, 'LTK1')
   assert.doesNotMatch(JSON.stringify(rows), /XPTO|Ana|notified/)
 })
+
+test('colours: Ops sees a higher price in green; the client sees a lower price in green', () => {
+  const { PriceAdjustmentChip } = createLoader({ react: React, 'react/jsx-runtime': require('react/jsx-runtime') })('components/shipments/PriceAdjustmentChip.tsx')
+  const tone = props => /status-success/.test(renderToStaticMarkup(React.createElement(PriceAdjustmentChip, props))) ? 'green' : 'red'
+  const down = { difference: -0.8, count: 1, weight: true, manual: false }, up = { difference: 0.8, count: 1, weight: true, manual: false }
+  assert.equal(tone({ adjustment: up }), 'green')
+  assert.equal(tone({ adjustment: down }), 'red')
+  assert.equal(tone({ adjustment: down, clientView: true }), 'green')
+  assert.equal(tone({ adjustment: up, clientView: true }), 'red')
+})

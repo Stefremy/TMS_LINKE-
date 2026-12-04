@@ -39,6 +39,8 @@ function chargesAction({ user, shipments, snapshots }) {
   const load = createLoader({
     '@/lib/auth/context': { requireUser: async () => user },
     '@/lib/supabase/server': { createAdminClient: () => db.client || db },
+    // Only used by the manual price edit (author name); reading the breakdown never needs it.
+    '@/lib/auth/profile': { getMyProfile: async () => null },
   })
   return { action: load('app/actions/shipment-charges.ts').getShipmentChargeBreakdownAction, db }
 }
@@ -146,7 +148,7 @@ test('side panel and Ver Completo both use the shared breakdown; fake split and 
   const detail = read('app/app/components/ClientShipmentDetailModal.tsx')
   assert.match(drawer, /<ShipmentChargeBreakdown/)
   assert.match(detail, /<ShipmentChargeBreakdown/)
-  assert.match(detail, /Preço do Envio/)
+  assert.match(detail, /Preço do envio/i)
   assert.match(detail, /Total Faturado.*\(s\/ IVA\)/s)
   assert.doesNotMatch(drawer, /24h Garantido/)
   assert.doesNotMatch(drawer, /0\.74|0\.19/)
@@ -166,7 +168,7 @@ test('client app opens the side panel and allows bulk certificate selection', ()
   const dashboard = read('app/app/components/ClientDashboard.tsx')
   assert.match(dashboard, /<ShipmentLateralDrawer/)
   assert.match(dashboard, /useCttCertificateSelection/)
-  assert.match(dashboard, /handleGenerateManifest\(certificateSelection\.selectedIds\)/)
+  assert.match(dashboard, /handleGenerateManifest\(certificateSelection\.certificateIds\)/)
   assert.match(read('app/app/components/ClientShipmentsHistory.tsx'), /<ShipmentLateralDrawer/)
 })
 

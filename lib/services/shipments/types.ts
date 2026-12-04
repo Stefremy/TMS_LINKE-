@@ -8,6 +8,7 @@ export interface ShipmentRecord {
   id: string
   /** Client portal list: net price change after creation (see loadPriceAdjustmentTotals). */
   price_adjustment?: import('./price-adjustment-totals').PriceAdjustmentTotal | null
+  label_print?: import('./label-prints').LabelPrint | null
   created_at: string
   status: string
   tenant_id?: string

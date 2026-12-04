@@ -31,7 +31,7 @@ function createLoader(mocks) {
       if (id === 'sonner') return { toast: Object.assign(() => {}, { success() {}, error() {}, info() {}, warning() {}, message() {}, dismiss() {} }) }
       // after() (next/server) só agenda trabalho para depois da resposta; nos testes corre logo a seguir.
       if (id === 'next/server') return { after(task) { void Promise.resolve().then(() => typeof task === 'function' ? task() : task).catch(() => {}) } }
-      if (!id.startsWith('@/') && !id.startsWith('.')) throw new Error(`Unmocked dependency: ${id}`)
+      if (!id.startsWith('@/') && !id.startsWith('.')) throw new Error(`Unmocked dependency: ${id} (imported by ${path.relative(root, absolute)})`)
       const base = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(absolute), id)
       const resolved = [base, `${base}.ts`, `${base}.tsx`].find(p => fs.existsSync(p) && fs.statSync(p).isFile())
       if (!resolved) throw new Error(`Module not found: ${id}`)

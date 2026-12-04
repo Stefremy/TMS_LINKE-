@@ -87,7 +87,7 @@ test('client dashboard and history expose only CTT certificate controls and use 
   assert.match(source,/Documento oficial CTT/)
   // Both lists let clients select several CTT shipments and close them in one batch (one certificate).
   assert.match(source,/CttCertificateCheckbox/)
-  if(!bulk) assert.match(source,/void handleGenerateManifest\(certificateSelection\.selectedIds\)/)
+  if(!bulk) assert.match(source,/void handleGenerateManifest\(certificateSelection\.certificateIds\)/)
   if(!bulk) assert.match(source,/void handleGenerateManifest\(\[shipment\.id\]\)/)
   assert.doesNotMatch(source,/generateHandoverManifest|Manifesto pronto para assinatura/)
  }

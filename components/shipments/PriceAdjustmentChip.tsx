@@ -1,7 +1,8 @@
 import type { PriceAdjustmentTotal } from "@/lib/services/shipments/price-adjustment-totals"
 
-/** Net price change after creation; a neutral 0,00 € when the price never moved. */
-export function PriceAdjustmentChip({ adjustment, price, hideWhenNone = false, className = "" }: { adjustment?: PriceAdjustmentTotal | null; price?: number | string | null; hideWhenNone?: boolean; className?: string }) {
+/** Net price change after creation; a neutral 0,00 € when the price never moved.
+ * clientView: a lower price is good news for the client, so it shows green (Ops sees revenue: up is green). */
+export function PriceAdjustmentChip({ adjustment, price, hideWhenNone = false, clientView = false, className = "" }: { adjustment?: PriceAdjustmentTotal | null; price?: number | string | null; hideWhenNone?: boolean; clientView?: boolean; className?: string }) {
   if ((!adjustment || !adjustment.difference) && hideWhenNone) return null
   if (!adjustment || !adjustment.difference) return (
     <span title="Sem ajustes de preço" aria-label="Sem ajustes de preço"
@@ -18,7 +19,7 @@ export function PriceAdjustmentChip({ adjustment, price, hideWhenNone = false, c
   const label = `${both}Preço ajustado ${amount} (${kinds}${adjustment.count > 1 ? ` · ${adjustment.count} ajustes` : ""})`
   return (
     <span title={label} aria-label={label}
-      className={`${className} px-1 py-0.5 rounded text-[10px] font-bold border leading-none tracking-wide tabular-nums ${up
+      className={`${className} px-1 py-0.5 rounded text-[10px] font-bold border leading-none tracking-wide tabular-nums ${up !== clientView
         ? "text-[var(--status-success)] bg-[var(--status-success-soft)] border-[rgba(18,138,71,0.2)]"
         : "text-[var(--status-critical)] bg-[var(--status-critical-soft)] border-[rgba(239,68,68,0.2)]"}`}>
       {amount}

@@ -10,7 +10,7 @@ import type { Cliente } from "@/app/ops/entidades/clientes/types"
 import type { ServicoLinke } from "@/app/ops/configuracao/servicos/types"
 import { getServicosLinkeAction } from "@/app/actions/servicos-linke"
 import { submitShipmentFormAction, type ShipmentFormResult } from "@/app/actions/shipment-form"
-import { getShipmentLabelAction } from "@/app/actions/shipments"
+import { getShipmentLabelAction, markShipmentLabelPrintedAction } from "@/app/actions/shipments"
 import { generateCorreosShipmentListAction, generateCttAcceptanceCertificateAction } from "@/app/actions/shipment-manifests"
 import { convertZplToPdfAction } from "@/app/actions/ctt"
 import { saveDestinatarioAction } from "@/app/actions/destinatarios"
@@ -87,6 +87,8 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
   const quote = useShipmentQuote({ client: effectiveClient, services: formServices, values, role })
   const [savedLabelPreference] = useLabelPreference(client.id)
   const printsByDefault = role === "client" && savedLabelPreference === "print"
+  // "Imprimir depois, em massa": nothing opens; the next shipment is the main action.
+  const printsLater = role === "client" && savedLabelPreference === "later"
   const busy = form.formState.isSubmitting || feedback.labelBusy || feedback.certificateBusy
   const basePath = role === "ops" ? "/ops" : scope?.basePath || (client.portal_slug ? `/app/${client.portal_slug}` : "/app")
   const historyPath = `${basePath}/envios`
@@ -198,6 +200,7 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
   const prepareLabel = async (created: ShipmentFormResult, print = false, printTab: Window | null = null) => {
     setFeedback(previous => ({ ...previous, labelBusy: true, labelError: "" }))
     try {
+      const fetched = !feedback.label && !created.labelBase64 && Boolean(created.id)
       let label = feedback.label || created.labelBase64 || (created.id ? await getShipmentLabelAction(created.id) : null)
       if (!label) throw new Error("A etiqueta oficial ainda não está disponível. Pode tentar obtê-la novamente ou consultar o histórico. Não volte a emitir o envio.")
       if (label.trimStart().startsWith("^XA")) {
@@ -208,6 +211,8 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
       setFeedback(previous => ({ ...previous, label }))
       const completed = print ? await printCttLabel(label, printTab, { fallbackDownload: false }) : await downloadCttLabel(label, `${created.guia}_Etiqueta.pdf`)
       if (completed === false) throw new Error(print ? "O browser bloqueou o separador de impressão. Clique em Imprimir para abrir a etiqueta." : "Não foi possível abrir a etiqueta. Tente descarregar novamente.")
+      // A label fetched from the server is recorded there; one that came with the creation response is recorded here.
+      if (!fetched && created.id) void markShipmentLabelPrintedAction(created.id).catch(() => undefined)
     } catch (error) { printTab?.close(); setFeedback(previous => ({ ...previous, labelError: error instanceof Error ? error.message : "Não foi possível abrir a etiqueta." })) }
     finally { setFeedback(previous => ({ ...previous, labelBusy: false })) }
   }
@@ -258,7 +263,7 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
       }
       if (isQuotation) { printTab?.close(); await saveAgenda(); return }
       onCreated?.(result)
-      if (labelPreference === "manual") printTab?.close()
+      if (labelPreference === "manual" || labelPreference === "later") printTab?.close()
       // prepareLabel also fetches the label when the creation response did not include it.
       else if (result.labelBase64 || labelPreference === "print") await prepareLabel(result, labelPreference === "print", printTab)
       await saveAgenda()
@@ -270,7 +275,7 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
     setStep(stepForField(field)); focusField(field)
   })
   const next = () => { if (step !== REVIEW_STEP) return void goToStep(step + 1); openTabsForEmission(); void submit() }
-  const nextLabel = step === REVIEW_STEP ? quote.requiresQuotation ? "Pedir cotação" : "Emitir guia" : "Continuar"
+  const nextLabel = step === REVIEW_STEP ? quote.requiresQuotation ? "Pedir cotação" : printsLater ? "Emitir guia (imprimir depois)" : "Emitir guia" : "Continuar"
   const rootError = form.formState.errors.root?.message || resource.error
   const progress = (step + 1) / SHIPMENT_STEPS.length * 100
 
@@ -292,11 +297,12 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
       <div className="space-y-5 p-6 sm:p-8"><div className="flex flex-wrap justify-between gap-3 text-sm"><p className="text-zinc-600">{values.recipientName} · {values.recipientCity}</p><p className="font-semibold text-zinc-900">{typeof feedback.created.sellPrice === "number" ? money(feedback.created.sellPrice) : "Preço final por consultar"}</p></div>
         {feedback.warning && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{feedback.warning}</p>}
         {feedback.labelError && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{feedback.labelError}</p>}
+        {printsLater && <p className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-600">Etiqueta guardada para imprimir depois. Selecione vários envios no Painel ou no Histórico e use <strong>Imprimir etiquetas</strong>.</p>}
         {!feedback.created.labelBase64 && !feedback.label && <p className="text-sm text-zinc-500">A etiqueta oficial ainda não foi devolvida. Pode tentar obtê-la sem criar outro envio.</p>}
-        <div className="flex flex-wrap gap-3"><button type="button" disabled={busy} onClick={() => void prepareLabel(feedback.created!)} className={primaryButton}>{feedback.labelBusy ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> : <Download size={16} />}{feedback.labelBusy ? "A preparar etiqueta…" : "Descarregar etiqueta"}</button><button type="button" disabled={busy} onClick={() => void prepareLabel(feedback.created!, true)} className={secondaryButton}><Printer size={16} />Imprimir</button>{(feedback.carrier === "correos" || /^[A-Z]{2}\d{9}PT$/.test(feedback.created.guia || "")) && <button type="button" disabled={busy} onClick={() => void prepareCertificate(feedback.created!, feedback.carrier === "correos" ? "correos" : "ctt", printsByDefault)} className={secondaryButton}>{feedback.certificateBusy ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> : <FileCheck2 size={16} />}{feedback.certificateBusy ? "A obter certificado…" : "Certificado de aceitação"}</button>}</div>
+        <div className="flex flex-wrap gap-3"><button type="button" disabled={busy} onClick={() => void prepareLabel(feedback.created!)} className={printsLater ? secondaryButton : primaryButton}>{feedback.labelBusy ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> : <Download size={16} />}{feedback.labelBusy ? "A preparar etiqueta…" : "Descarregar etiqueta"}</button><button type="button" disabled={busy} onClick={() => void prepareLabel(feedback.created!, true)} className={secondaryButton}><Printer size={16} />Imprimir</button>{(feedback.carrier === "correos" || /^[A-Z]{2}\d{9}PT$/.test(feedback.created.guia || "")) && <button type="button" disabled={busy} onClick={() => void prepareCertificate(feedback.created!, feedback.carrier === "correos" ? "correos" : "ctt", printsByDefault)} className={secondaryButton}>{feedback.certificateBusy ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> : <FileCheck2 size={16} />}{feedback.certificateBusy ? "A obter certificado…" : "Certificado de aceitação"}</button>}</div>
         {feedback.certificateError && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{feedback.certificateError}</p>}
         {/^[A-Z]{2}\d{9}PT$/.test(feedback.created.guia || "") && !feedback.certificate && <p className="text-xs leading-relaxed text-zinc-500">O certificado fecha este envio nos CTT num lote próprio. Para juntar vários envios num só certificado, selecione-os na lista de envios e clique em Gerar certificado. Não feche este envio também no portal CTT.</p>}
-        <div className="flex flex-wrap gap-3 border-t border-zinc-100 pt-5"><Link href={historyPath} className={secondaryButton}>Ver no histórico<ArrowRight size={15} /></Link><button type="button" disabled={busy} className={secondaryButton} onClick={() => { form.reset(shipmentDefaults(client)); setFeedback(emptyFeedback); setStep(0) }}><PackagePlus size={16} />Criar outro envio</button></div>
+        <div className="flex flex-wrap gap-3 border-t border-zinc-100 pt-5"><Link href={historyPath} className={secondaryButton}>Ver no histórico<ArrowRight size={15} /></Link><button type="button" disabled={busy} className={printsLater ? primaryButton : secondaryButton} onClick={() => { form.reset(shipmentDefaults(client)); setFeedback(emptyFeedback); setStep(0) }}><PackagePlus size={16} />Criar outro envio</button></div>
       </div>
     </section> : <FormProvider {...form}>
       <nav aria-label="Passos do novo envio" className="rounded-xl border border-zinc-200 bg-white px-4 py-1.5 shadow-xs sm:px-5">

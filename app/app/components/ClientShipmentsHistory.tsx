@@ -23,6 +23,7 @@ import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { useClientScope } from "./ClientScope"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { LabelPrintIcon } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
@@ -31,6 +32,7 @@ import { generateCttAcceptanceCertificateAction, downloadCttAcceptanceCertificat
 import { ManifestDocuments } from "@/components/manifest-documents"
 import type { CTTDocumentData } from "@/lib/services/ctt/ctt-types"
 import { useCttCertificateSelection, CttCertificateToolbar, CttCertificateCheckbox, CttCertificateStatus } from "@/components/shipments/CttCertificateControls"
+import { useBulkLabels } from "@/components/shipments/useBulkLabels"
 import { matchesCttCertificateFilter } from "@/lib/services/ctt/certificate-status"
 import { PageSizeSelect } from "./PageSizeSelect"
 import { getLegacyShipmentsAction } from "@/app/actions/legacy-shipments"
@@ -47,6 +49,7 @@ export function ClientShipmentsHistory() {
   const [generatingManifest, setGeneratingManifest] = React.useState(false)
   const [manifestData, setManifestData] = React.useState<{ fileName: string, base64: string, documents?: CTTDocumentData[] } | null>(null)
   const certificateSelection = useCttCertificateSelection(shipments, currentClient.id)
+  const bulkLabels = useBulkLabels()
   const certificateScope = React.useRef<string | null>(currentClient.id)
   React.useEffect(() => {
     certificateScope.current = currentClient.id
@@ -179,7 +182,7 @@ export function ClientShipmentsHistory() {
   const paginatedShipments = React.useMemo(() => paginatedRows.filter((row): row is ShipmentRecord => !isLegacy(row)), [paginatedRows])
 
   const handleGenerateManifest = async () => {
-    const manifestIds = [...certificateSelection.selectedIds]
+    const manifestIds = [...certificateSelection.certificateIds]
     if (!manifestIds.length || generatingManifest) return
     const requestedScope = currentClient.id
 
@@ -370,7 +373,7 @@ export function ClientShipmentsHistory() {
 
       {/* Shipments List Table / Clean State */}
       <div className="bg-[var(--surface-bg)] rounded-2xl sm:rounded-3xl shadow-sm border border-[var(--border-strong)] p-3.5 sm:p-6">
-        <div className="mb-4 border-b border-[var(--border-subtle)] pb-3"><CttCertificateToolbar selection={certificateSelection} page={paginatedShipments} busy={generatingManifest} onGenerate={handleGenerateManifest} /></div>
+        <div className="mb-4 border-b border-[var(--border-subtle)] pb-3"><CttCertificateToolbar selection={certificateSelection} page={paginatedShipments} busy={generatingManifest} onGenerate={handleGenerateManifest} labelsBusy={bulkLabels.busy} onLabels={mode => void bulkLabels.run(certificateSelection.labelIds, mode)} /></div>
         {filteredRows.length === 0 ? (
           <div className="py-12 px-4 text-center bg-[var(--surface-muted)] rounded-2xl border border-dashed border-[var(--border-strong)]">
             <Package className="w-10 h-10 text-[var(--text-tertiary)] mx-auto mb-3" />
@@ -429,6 +432,7 @@ export function ClientShipmentsHistory() {
                           <span className="truncate">{primaryDisplay}</span>
                           <OnlineOrderIcon order={onlineOrderFor(envio)} />
                           <CodIcon shipment={envio} />
+<LabelPrintIcon shipment={envio} />
                         </button>
                         {secondaryDisplay && (
                           <div className="font-mono text-xs text-[var(--text-tertiary)] truncate">
@@ -473,7 +477,7 @@ export function ClientShipmentsHistory() {
                     <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)] text-xs">
                       <div className="font-bold font-mono text-[var(--text-primary)]">
                         {envio.ops_substatus === "aguarda_emissao_parceiro" ? "Aguarda guia" : envio.sell_price ? <ShipmentPriceHover shipmentId={String(envio.id)} sellPrice={envio.sell_price}>{`${Number(envio.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
-                        <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone className="ml-1.5 align-middle" />
+                        <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone clientView className="ml-1.5 align-middle" />
                         {envio.payment_status === "paid" && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25 text-xs font-sans font-bold">Pago</span>}
                       </div>
 
@@ -564,6 +568,7 @@ export function ClientShipmentsHistory() {
                               <span>{primaryDisplay}</span>
                               <OnlineOrderIcon order={onlineOrderFor(envio)} />
                           <CodIcon shipment={envio} />
+<LabelPrintIcon shipment={envio} />
                             </button>
                             {secondaryDisplay && (
                               <div className="flex items-center gap-1 font-mono text-xs font-semibold text-[var(--text-secondary)] mt-0.5" title={isCorreos ? "Expedición / Rastreio Correos Express" : "Objeto / Guia CTT Expresso"}>
@@ -606,7 +611,7 @@ export function ClientShipmentsHistory() {
                     </td>
                     <td className="py-3 text-right font-mono font-bold text-[var(--text-primary)]">
                       {envio.ops_substatus === "aguarda_emissao_parceiro" ? "Aguarda guia" : envio.sell_price ? <ShipmentPriceHover shipmentId={String(envio.id)} sellPrice={envio.sell_price}>{`${Number(envio.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
-                      <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone className="ml-1.5 align-middle" />
+                      <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone clientView className="ml-1.5 align-middle" />
                       {envio.payment_status === "paid" && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25 text-xs font-sans font-bold">Pago</span>}
                     </td>
                     <td className="py-3 text-center relative action-dropdown">

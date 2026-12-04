@@ -194,10 +194,13 @@ test('only open CTT shipments can be closed: history by checked selection, overv
   const h=menuHarness(t,screen,officialPdf,{shipments:[shipment,second,closed,correos],manifestResponse:{success:true,manifestPdfBase64:officialPdf}})
   let nodes=await h.ready()
   const control=screen==='history'?(ref=>n=>n.type==='input'&&n.props['aria-label']===`Selecionar envio CTT ${ref}`):(ref=>n=>n.type==='button'&&n.props['aria-label']===`Gerar certificado de aceitação do envio ${ref}`)
-  assert.equal(nodes.some(control('LTK-CLOSED')),false)
+  // History: a closed CTT row can still be ticked to print its label, but never goes into a second certificate.
+  assert.equal(nodes.some(control('LTK-CLOSED')),screen==='history')
   assert.equal(nodes.some(control('CEX-DEMO')),false)
   if(screen==='history'){
    nodes.find(control('LTK-SECOND')).props.onChange()
+   nodes=await h.ready()
+   nodes.find(control('LTK-CLOSED')).props.onChange()
    nodes=await h.ready()
    await nodes.find(n=>n.type==='button'&&textOf(n)==='Gerar certificado CTT (1)').props.onClick()
   } else await nodes.find(control('LTK-SECOND')).props.onClick()
@@ -216,10 +219,11 @@ test('overview: ticking several open CTT shipments closes them together into one
  assert.equal(nodes.some(box('CEX-DEMO')),false)
  nodes.find(box('LTK1234567')).props.onChange();nodes=await h.ready()
  nodes.find(box('LTK-SECOND')).props.onChange();nodes=await h.ready()
- await nodes.find(n=>n.type==='button'&&textOf(n).includes('Gerar certificado de aceitação (2)')).props.onClick()
+ await nodes.find(n=>n.type==='button'&&textOf(n).includes('Gerar certificado CTT (2)')).props.onClick()
  assert.deepEqual(h.calls.manifests.map(ids=>[...ids].sort()),[[shipment.id,second.id].sort()])
  nodes=await h.ready()
- assert.equal(nodes.some(box('LTK1234567')),false)
+ // Closed now: still tickable for its label, but the selection was cleared.
+ assert.equal(nodes.find(box('LTK1234567')).props.checked,false)
 })
 
 test('client dashboard and history: the guia reference opens the side panel; Ver Completo opens the full detail',async t=>{

@@ -126,11 +126,11 @@ export function ClientAccountDetailsModal({
   const avatarBg = client.color || "var(--accent)"
 
   const tabs = [
-    { id: "geral", label: "Identidade & Geral", icon: Building2 },
-    { id: "morada", label: "Moradas & Sede", icon: MapPin },
+    { id: "geral", label: "Geral", icon: Building2 },
+    { id: "morada", label: "Moradas", icon: MapPin },
     { id: "contactos", label: "Contactos", icon: Phone },
-    { id: "comercial", label: "Condições & Saldo", icon: CreditCard },
-    { id: "servicos", label: "Transportadoras", icon: Truck },
+    { id: "comercial", label: "Condições", icon: CreditCard },
+    { id: "servicos", label: "Serviços de Transporte", icon: Truck },
     { id: "etiquetas", label: "Etiquetas", icon: Printer },
     ...(canChangePassword ? [{ id: 'seguranca', label: 'Segurança', icon: LockKeyhole }] : []),
   ]
@@ -204,7 +204,7 @@ export function ClientAccountDetailsModal({
         </div>
 
         {/* ===================== TABS NAVIGATION ===================== */}
-        <div className="flex border-b border-[var(--border-subtle)] bg-[var(--surface-muted)]/60 px-4 sm:px-6 shrink-0 overflow-x-auto gap-1">
+        <div className="flex border-b border-[var(--border-subtle)] bg-[var(--surface-muted)]/60 px-4 sm:px-6 shrink-0 flex-wrap gap-x-1">
           {tabs.map((tab) => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id
@@ -472,13 +472,6 @@ export function ClientAccountDetailsModal({
                     <span className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Modalidade</span>
                     <div className="p-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-lg font-bold text-[var(--text-primary)]">
                       {client.billing_type === 'pay_as_you_go' ? 'Pré-pagamento' : 'Conta Corrente'}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Desconto Contratual</span>
-                    <div className="p-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-lg font-bold text-emerald-700">
-                      {client.pricing?.discount_pct ?? client.volume_discount_pct ?? 0}% de desconto base
                     </div>
                   </div>
 

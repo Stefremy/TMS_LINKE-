@@ -112,5 +112,5 @@ test('authorized reprints recover every retained CTT label even when an older ca
   '@/lib/services/correos/correos-label-customizer':{},'@/lib/label-utils':{}})('lib/services/shipments/shipment-fetcher.ts')
  const data=await api.fetchShipmentLabel(id)
  assert.deepEqual(await widths({data}),[201,202,203])
- assert.equal(db.writes.length,0)
+ assert.deepEqual(db.writes.map(w=>[w.kind,w.value.action]),[['insert','shipment_label_printed']],'only the print record is written')
 })
