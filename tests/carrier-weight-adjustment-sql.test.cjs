@@ -116,6 +116,9 @@ test('integration: a CTT/Correos reading automatically reprices once through the
    return load('lib/billing/reconcile-carrier-weight.ts').reconcileCarrierWeight(mock.client,T,S)
   }
   assert.equal((await sync()).status,'adjusted');assert.equal((await wallet()).balance,8.6)
+  // The recorded adjustment carries the VAT the client pays (mainland 23 %, no prepaid reservation) for the inbox message.
+  const recorded=(await db.query("SELECT details FROM public.audit_log WHERE action='shipment_weight_adjustment'")).rows[0].details
+  assert.equal(recorded.vatPct,23);assert.equal(recorded.prepaid,false)
   const repeat=await sync();assert.equal(repeat.status,'unchanged',JSON.stringify(repeat));assert.equal((await wallet()).balance,8.6);assert.equal(await count('shipment_weight_adjustment'),1)
  }}finally{if(originalEnabled===undefined)delete process.env.CARRIER_WEIGHT_REPRICING_ENABLED;else process.env.CARRIER_WEIGHT_REPRICING_ENABLED=originalEnabled;if(originalUnit===undefined)delete process.env.CTT_MEASURED_WEIGHT_UNIT;else process.env.CTT_MEASURED_WEIGHT_UNIT=originalUnit}
 })

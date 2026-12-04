@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { positiveMeasurement, type ShipmentMeasurementsSummary } from '../tracking/carrier-measurements'
 import { CARRIER_MEASUREMENTS_ACTION } from '../tracking/carrier-measurements-store'
 import { isCorreosShipment } from './shipment-utils'
-import { resolveShipmentTaxRate } from '@/lib/billing/shipment-invoice-lines'
+import { clientShipmentVat } from '@/lib/billing/client-shipment-vat'
 
 type Scope = { role: string | null; tenant_id: string | null; client_id?: string | null }
 export type MeasurementShipment = { id: string; tenant_id: string; client_id: string; carrier_code?: string; service_type?: string; carrier_tracking_number?: string; tracking_number?: string; ctt_object_id?: string }
@@ -48,12 +48,7 @@ export async function readShipmentMeasurements(db: SupabaseClient, shipment: Mea
   const dimensions = packages.data?.length === 1 ? packages.data[0].dimensions : null
   const saved = measurements.data?.details
   // Prepaid wallet debits use the rate stored on the reservation; invoices use the destination rule.
-  const wallet = !reservation.error && reservation.data && reservation.data.state !== 'released' && reservation.data.vat_pct != null ? reservation.data : null
-  const snapshotVat = Number(audit.data?.vat_pct)
-  const vatPct = wallet ? Number(wallet.vat_pct) : resolveShipmentTaxRate({
-    ...(audit.data || {}), id: shipment.id, service_type: audit.data?.service_type ?? shipment.service_type,
-    vat_pct: Number.isFinite(snapshotVat) && audit.data?.vat_pct != null ? snapshotVat : null,
-  }).vatRate
+  const { vatPct, prepaid } = clientShipmentVat(audit.data, shipment, reservation.error ? null : reservation.data)
   const adjusted = adjustments.data?.details
   return {
     carrier,
@@ -62,7 +57,7 @@ export async function readShipmentMeasurements(db: SupabaseClient, shipment: Mea
       status: 'adjusted' as const, message: adjusted?.chargedBy === 'volumetric' ? 'Escalão ajustado ao peso volumétrico medido pela transportadora.' : 'Escalão ajustado automaticamente ao peso da transportadora.',
       weightKg: adjustments.data.details.weightKg, previousWeightKg: adjustments.data.details.previousWeightKg,
       price: adjustments.data.details.price, previousPrice: adjustments.data.details.previousPrice, difference: adjustments.data.details.difference,
-      previousTier: adjusted?.previousTier ?? null, tier: adjusted?.tier ?? null, vatPct, prepaid: Boolean(wallet),
+      previousTier: adjusted?.previousTier ?? null, tier: adjusted?.tier ?? null, vatPct, prepaid,
       chargedBy: adjusted?.chargedBy === 'volumetric' ? 'volumetric' as const : 'real' as const,
     } } : {}),
     declared: {
