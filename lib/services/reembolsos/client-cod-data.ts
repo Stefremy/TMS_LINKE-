@@ -28,28 +28,7 @@ export async function loadClientCodOverview(db: SupabaseClient, tenantId: string
     shipments.push(...data as CodShipment[])
     if (data.length < 1000) break
   }
-  // COD is stored in lightweight shipment snapshots; some deployments do not have a native COD column.
-  for (let start = 0; start < shipments.length; start += 100) {
-    const part = shipments.slice(start, start + 100), latest = new Set<string>()
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await db.from('audit_log')
-        .select('id,created_at,shipmentId:details->>id,clientId:details->>client_id,codValue:details->cod_value,codAmount:details->cod_amount,isCod:details->is_cod')
-        .eq('tenant_id', tenantId).eq('action', 'shipment_data').in('details->>id', part.map(s => s.id))
-        .order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 999)
-      if (error || !data) throw new Error('Não foi possível carregar os valores dos reembolsos.')
-      for (const row of data) {
-        if (typeof row.shipmentId !== 'string' || latest.has(row.shipmentId)) continue
-        latest.add(row.shipmentId)
-        const shipment = part.find(s => s.id === row.shipmentId)
-        if (!shipment) continue
-        if(row.clientId&&row.clientId!==clientId){shipment.cod_value=0;shipment.cod_enabled=false;continue}
-        const value = row.codValue ?? row.codAmount
-        shipment.cod_value = row.isCod === false ? 0 : typeof value === 'number' || typeof value === 'string' ? value : null
-        shipment.cod_enabled = row.isCod === true
-      }
-      if (data.length < 1000) break
-    }
-  }
+  await attachCodFromSnapshots(db, tenantId, shipments)
   const owned = new Map(shipments.map(s => [s.id,s])), settlements: CodSettlement[] = []
   for (let offset = 0; ; offset += 1000) {
     // Never send batch documents or other customers' summaries to the portal.
@@ -73,4 +52,33 @@ export async function loadClientCodOverview(db: SupabaseClient, tenantId: string
     if (data.length < 1000) break
   }
   return { clientId, rows: buildClientCodRows(shipments, settlements), updatedAt: new Date().toISOString() }
+}
+
+/**
+ * COD is stored in lightweight shipment snapshots; some deployments do not have a native COD column.
+ * Sets cod_value / cod_enabled from each shipment's latest snapshot, in place.
+ */
+export async function attachCodFromSnapshots<T extends { id: string; client_id?: string | null; cod_value?: unknown; cod_enabled?: boolean }>(
+  db: SupabaseClient, tenantId: string, shipments: T[]) {
+  for (let start = 0; start < shipments.length; start += 100) {
+    const part = shipments.slice(start, start + 100), latest = new Set<string>()
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await db.from('audit_log')
+        .select('id,created_at,shipmentId:details->>id,clientId:details->>client_id,codValue:details->cod_value,codAmount:details->cod_amount,isCod:details->is_cod')
+        .eq('tenant_id', tenantId).eq('action', 'shipment_data').in('details->>id', part.map(s => s.id))
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 999)
+      if (error || !data) throw new Error('Não foi possível carregar os valores dos reembolsos.')
+      for (const row of data) {
+        if (typeof row.shipmentId !== 'string' || latest.has(row.shipmentId)) continue
+        latest.add(row.shipmentId)
+        const shipment = part.find(s => s.id === row.shipmentId)
+        if (!shipment) continue
+        if(row.clientId&&row.clientId!==shipment.client_id){shipment.cod_value=0;shipment.cod_enabled=false;continue}
+        const value = row.codValue ?? row.codAmount
+        shipment.cod_value = row.isCod === false ? 0 : typeof value === 'number' || typeof value === 'string' ? value : null
+        shipment.cod_enabled = row.isCod === true
+      }
+      if (data.length < 1000) break
+    }
+  }
 }

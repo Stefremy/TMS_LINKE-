@@ -13,37 +13,26 @@ import { getClientServiceName } from "@/lib/services/client-service-label"
 import { partnerTrackingUrl } from "@/lib/shipments/quotations/tracking"
 import { ShipmentChargeBreakdown } from "@/components/shipments/ShipmentChargeBreakdown"
 import { 
-  Building2, 
   MapPin, 
   Truck, 
-  Zap, 
   Printer, 
   Download,
-  RotateCcw, 
   Loader2, 
   X, 
-  Package, 
-  Calendar, 
-  ShieldCheck, 
   Phone, 
   Mail, 
-  AlertCircle,
   CheckCircle2,
   Clock,
   Layers,
-  ArrowRight,
   History,
   Check,
   AlertTriangle,
-  Trash2,
-  Undo2,
   Copy,
   MessageCircle,
   Share2,
   ExternalLink
 } from "lucide-react"
 import { RefreshIcon } from "@/components/ui/refresh-icon"
-import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
 import { useOptionalClientScope } from "./ClientScope"
 import { 
@@ -60,6 +49,9 @@ import { getShipmentCarrierLogo } from "@/lib/carrier-logos"
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { CTT_TRACKING_EVENTS, CTT_NON_DELIVERY_REASONS, CTT_SITUATIONS } from "@/lib/services/ctt/ctt-types"
 import { CarrierMeasurementsPanel } from '@/components/shipments/CarrierMeasurementsPanel'
+import { CodIcon } from "@/components/shipments/CodIcon"
+import { getShipmentDetailsAction, type ShipmentDetails } from "@/app/actions/shipment-details"
+import { countryNamePt } from "@/lib/i18n/countries"
 
 interface ClientShipmentDetailModalProps {
   shipment: ShipmentRecord | null
@@ -143,6 +135,19 @@ setTimelineEvents(data || [])
   }, [shipment, loadTimeline])
 
   const [copiedLink, setCopiedLink] = React.useState(false)
+  const [copiedTracking, setCopiedTracking] = React.useState(false)
+  // Full declaration (weights, dimensions, country, services): undefined while loading, null when unavailable.
+  const [detailsState, setDetailsState] = React.useState<{ id: string; value: ShipmentDetails | null } | null>(null)
+  const detailsId = shipment?.rawId || shipment?.id
+  React.useEffect(() => {
+    if (!detailsId) return
+    let active = true
+    getShipmentDetailsAction(String(detailsId))
+      .then(value => { if (active) setDetailsState({ id: String(detailsId), value }) })
+      .catch(() => { if (active) setDetailsState({ id: String(detailsId), value: null }) })
+    return () => { active = false }
+  }, [detailsId])
+  const details = detailsState?.id === String(detailsId) ? detailsState.value : undefined
   const dialogRef = React.useRef<HTMLDivElement>(null)
   useDialogA11y(dialogRef, onClose, Boolean(shipment && currentShipment))
 
@@ -336,13 +341,22 @@ setTimelineEvents(data || [])
   const serviceType = currentShipment.service_type || "CTT Expresso 24H"
 
   // Special services status
-  const codAmountCents = codCents(currentShipment.cod_value ?? currentShipment.cod_amount)
+  const codAmountCents = codCents(currentShipment.cod_value ?? currentShipment.cod_amount ?? details?.codValue)
   const isCOD = Boolean(currentShipment.is_cod || (codAmountCents !== null && codAmountCents > 0))
   const codAmount = codAmountCents !== null && codAmountCents > 0 ? (codAmountCents / 100).toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' }) : "—"
-  const isInsurance = Boolean(currentShipment.is_insurance || currentShipment.insured_value)
-  const insuredValue = currentShipment.insured_value ? `${Number(currentShipment.insured_value).toFixed(2)}€` : "—"
-  const isFragil = Boolean(currentShipment.is_fragil)
-  const isSMS = currentShipment.is_sms_notification !== false // default true
+  const statusCfg = getShipmentStatusConfig(currentStatus)
+  const labelDisabled = Boolean(labelLock) || ["anulado", "cancelado"].includes(currentShipment?.status || "")
+  const toolbarButton = "h-7 px-2.5 shrink-0 inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface-bg)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] shadow-2xs text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none"
+  const toolbarPrimary = "h-7 px-2.5 shrink-0 inline-flex items-center gap-1 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white shadow-2xs text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none"
+  const sectionLabel = "text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider block"
+  const statCard = "p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xs flex flex-col gap-1.5 min-w-0"
+  const kg = (v: number | null | undefined) => v ? `${v.toLocaleString("pt-PT", { maximumFractionDigits: 3 })} kg` : "—"
+  const detailRow = (label: string, value: string, valueClass = "text-[var(--text-primary)]") => (
+    <div key={label} className="flex items-start justify-between gap-4 py-2 first:pt-0 last:pb-0 text-[11px]">
+      <span className="text-[var(--text-secondary)] shrink-0">{label}</span>
+      <span className={`font-semibold text-right break-words ${valueClass}`}>{value}</span>
+    </div>
+  )
 
   const hasLabel = Boolean(currentShipment.has_label || currentShipment.ctt_label_base64)
 
@@ -386,118 +400,66 @@ setTimelineEvents(data || [])
         className="tms-modal-fit outline-none bg-[var(--surface-bg)] rounded-xl w-full max-w-4xl shadow-2xl border border-[var(--border-strong)] overflow-hidden flex flex-col max-h-[92dvh] animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="p-5 sm:p-6 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-4 bg-[var(--surface-muted)]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[var(--surface-bg)] border border-[var(--border-strong)] text-[var(--text-primary)] flex items-center justify-center font-bold shadow-2xs">
-              <Package className="w-5 h-5 text-[var(--text-secondary)]" />
+        {/* Header: same anatomy as the lateral drawer */}
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] shrink-0 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[var(--status-success-soft)] text-[var(--status-success)] border border-[rgba(18,138,71,0.2)] flex items-center justify-center shrink-0 mt-0.5">
+              <Truck className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 id="client-shipment-detail-title" className="text-lg font-bold text-[var(--text-primary)] tracking-tight">Detalhes do Envio</h3>
-                <span className="font-mono text-xs bg-[var(--surface-bg)] text-[var(--text-primary)] border border-[var(--border-strong)] px-2.5 py-0.5 rounded-md font-bold shadow-2xs">
-                  {internalRef}
-                </span>
-                {carrierTracking && (
-                  <span className="font-mono text-xs bg-[var(--surface-dim)] text-[var(--text-secondary)] border border-[var(--border-strong)] px-2.5 py-0.5 rounded-md font-medium" title={externalTrackingUrl ? "Tracking informativo FedEx" : isCorreos ? "Expedición / Rastreio Correos Express" : "Referência CTT Expresso"}>
-                    {externalTrackingUrl ? "FedEx: " : isCorreos ? "Correos: " : "CTT: "}{carrierTracking}
-                  </span>
-                )}
+                <h3 id="client-shipment-detail-title" className="font-mono text-base font-bold text-[var(--text-primary)] tracking-tight">{internalRef}</h3>
+                <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${statusCfg.color}`}>{statusCfg.label}</span>
+                <CodIcon shipment={{ cod_value: codAmountCents ? codAmountCents / 100 : 0, is_cod: isCOD }} />
               </div>
-              <div className="flex items-center gap-3 text-xs text-[var(--text-tertiary)] mt-1 font-medium">
-                <span className="flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
-                  {dateFormatted}
-                </span>
-                <span>•</span>
-                {(() => {
-                  const cfg = getShipmentStatusConfig(currentStatus)
-                  return (
-                    <Badge variant={cfg.badgeVariant}>
-                      {cfg.label}
-                    </Badge>
-                  )
-                })()}
-              </div>
+              <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
+                Detalhes do envio · Criado a {dateFormatted}
+                {carrierTracking && <> · {externalTrackingUrl ? "FedEx" : isCorreos ? "Correos" : "CTT"} <span className="font-mono font-semibold text-[var(--text-secondary)]">{carrierTracking}</span></>}
+              </p>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={printLabel}
-              disabled={Boolean(labelLock) || ["anulado", "cancelado"].includes(currentShipment?.status || "")}
-              className="disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none px-3 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white rounded-lg text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Imprimir etiqueta em nova janela"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Imprimir Etiqueta</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={downloadLabel}
-              disabled={Boolean(labelLock) || ["anulado", "cancelado"].includes(currentShipment?.status || "")}
-              className="disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none px-3 py-1.5 bg-[var(--surface-bg)] border border-[var(--border-strong)] hover:bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-lg text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Descarregar etiqueta em PDF"
-            >
-              <Download className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
-              <span>Descarregar PDF</span>
-            </button>
-
-            <Link
-              href={externalTrackingUrl || `${basePath}/tracking?search=${encodeURIComponent(carrierTracking || internalRef || currentShipment.id)}`}
-              target={externalTrackingUrl ? "_blank" : undefined}
-              rel={externalTrackingUrl ? "noopener noreferrer" : undefined}
-              onClick={onClose}
-              className="px-3 py-1.5 bg-[var(--accent-soft)] border border-[var(--accent)]/25 hover:brightness-95 text-[var(--accent)] rounded-lg text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              title={externalTrackingUrl ? "Consultar o tracking no site da FedEx" : "Abrir no Mapa Interativo Leaflet"}
-            >
-              <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span>{externalTrackingUrl ? "Tracking FedEx" : "Ver no Mapa"}</span>
-            </Link>
-
-
-            <button 
-              type="button"
-              onClick={onClose}
-              aria-label="Fechar detalhes do envio"
-              className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg bg-[var(--surface-bg)] border border-[var(--border-strong)] hover:bg-[var(--surface-muted)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] flex items-center justify-center transition-colors cursor-pointer ml-1 shadow-2xs"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar detalhes do envio"
+            className="w-11 h-11 sm:w-8 sm:h-8 rounded flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-muted)] transition-colors shrink-0"
+          >
+            <X className="w-4.5 h-4.5" />
+          </button>
         </div>
 
-        {/* Status Control Bar */}
-        <div className="px-6 py-2 bg-[var(--surface-muted)] border-b border-[var(--border-strong)] flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
-            <span className="text-[var(--text-tertiary)] font-medium text-xs">Estado da Encomenda:</span>
-            {(() => {
-              const cfg = getShipmentStatusConfig(currentStatus)
-              return (
-                <Badge variant={cfg.badgeVariant}>
-                  {cfg.label}
-                </Badge>
-              )
-            })()}
-            <span className="text-xs text-[var(--text-tertiary)] font-normal hidden sm:inline ml-1">
-              {externalTrackingUrl ? "Tracking informativo · consulta no site da FedEx" : isCorreos ? "(Sincronizado com API Correos Express)" : "(Sincronizado com API CTT)"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {!externalTrackingUrl && <button
+        {/* Quick action toolbar */}
+        <div className="px-5 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--canvas-bg)] shrink-0 flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
+          <button type="button" onClick={printLabel} disabled={labelDisabled} title="Imprimir etiqueta em nova janela" className={toolbarPrimary}>
+            <Printer className="w-3 h-3" />Imprimir Etiqueta
+          </button>
+          <button type="button" onClick={downloadLabel} disabled={labelDisabled} title="Descarregar etiqueta em PDF" className={toolbarButton}>
+            <Download className="w-3 h-3" />Descarregar PDF
+          </button>
+          <Link
+            href={externalTrackingUrl || `${basePath}/tracking?search=${encodeURIComponent(carrierTracking || internalRef || currentShipment.id)}`}
+            target={externalTrackingUrl ? "_blank" : undefined}
+            rel={externalTrackingUrl ? "noopener noreferrer" : undefined}
+            onClick={onClose}
+            className={toolbarButton}
+          >
+            <MapPin className="w-3 h-3" />{externalTrackingUrl ? "Tracking FedEx" : "Ver no Mapa"}
+          </Link>
+          <button type="button" onClick={() => { navigator.clipboard.writeText(carrierTracking || internalRef); setCopiedTracking(true); setTimeout(() => setCopiedTracking(false), 2000) }} className={toolbarButton}>
+            {copiedTracking ? <Check className="w-3 h-3 text-[var(--status-success)]" /> : <Copy className="w-3 h-3" />}Copiar Tracking
+          </button>
+          {!externalTrackingUrl && (
+            <button
               type="button"
               onClick={handleSyncTracking}
               disabled={isSyncing}
-              className="bg-[var(--surface-bg)] hover:bg-[var(--surface-muted)] border border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium px-3 py-1 rounded-md flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-50 text-xs"
-              title={isCorreos ? "Consultar API Correos Express para obter novas leituras de tracking" : "Consultar API dos CTT para obter novas leituras de tracking"}
+              aria-label="Sincronizar rastreio"
+              title={isCorreos ? "Consultar a Correos Express para obter novas leituras" : "Consultar os CTT para obter novas leituras"}
+              className="ml-auto h-8 w-8 shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--surface-bg)] hover:bg-[var(--surface-muted)] shadow-2xs flex items-center justify-center disabled:opacity-50"
             >
-              <RefreshIcon className={`w-4 h-4 ${isSyncing ? "animate-spin text-[var(--text-secondary)]" : "text-[var(--text-tertiary)]"}`} />
-              <span>{isSyncing ? "A Sincronizar..." : "Sincronizar"}</span>
-            </button>}
-          </div>
+              <RefreshIcon className={`w-4 h-4 ${isSyncing ? "animate-spin text-[var(--accent)]" : "text-[var(--text-secondary)]"}`} />
+            </button>
+          )}
         </div>
 
         {/* Tab Navigation */}
@@ -792,74 +754,82 @@ setTimelineEvents(data || [])
             </div>
           )}
 
-          {/* TAB 2: FICHA DO ENVIO & MORADAS */}
+          {/* TAB 2: FICHA DO ENVIO — drawer-style cards with every detail on record */}
           {activeTab === "dados" && (
-            <div className="space-y-6">
-              <ShipmentNotesSection shipmentId={currentShipment.id} />
-              
-
-
-              {/* 1. Remetente e Destinatário */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                
-                {/* Remetente Card */}
-                <div className="space-y-2 bg-[var(--surface-muted)] p-4 rounded-xl border border-[var(--border-subtle)]">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Remetente (Empresa)</label>
-                    <span className="text-xs text-[var(--text-secondary)] font-bold bg-[var(--surface-dim)] border border-[var(--border-strong)] px-2 py-0.5 rounded-sm uppercase tracking-wider">Conta Cliente</span>
-                  </div>
-                  <div className="text-xs text-[var(--text-primary)] font-bold">{currentShipment.sender_name || "Empresa Cliente"}</div>
-                  <div className="text-xs text-[var(--text-tertiary)] font-medium">
-                    {currentShipment.sender_address || "Sede Comercial"}
-                    {currentShipment.sender_zip4 ? ` (${currentShipment.sender_zip4}${currentShipment.sender_zip3 ? `-${currentShipment.sender_zip3}` : ""})` : ""}
+            <div className="space-y-5 text-xs">
+              {/* Resumo */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className={statCard}>
+                  <span className={sectionLabel}>Serviço</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {getShipmentCarrierLogo(currentShipment) && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={getShipmentCarrierLogo(currentShipment)} alt="" className="w-5 h-5 object-contain shrink-0" />
+                    )}
+                    <span className="font-bold text-[var(--text-primary)] truncate">{getClientServiceName(serviceType)}</span>
                   </div>
                 </div>
-
-                {/* Destinatário Name */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Nome do Destinatário</label>
-                  <input 
-                    type="text" 
-                    disabled
-                    value={recipientName}
-                    className="w-full px-3.5 py-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-md text-xs text-[var(--text-primary)] font-bold cursor-not-allowed select-none" 
-                  />
+                <div className={statCard}>
+                  <span className={sectionLabel}>Volumes</span>
+                  <span className="font-mono font-bold text-sm text-[var(--text-primary)]">{details?.packageCount ?? volumes}</span>
+                </div>
+                <div className={statCard}>
+                  <span className={sectionLabel}>Peso faturado</span>
+                  <span className="font-mono font-bold text-sm text-[var(--text-primary)]">{kg(details?.billingWeightKg ?? details?.weightKg)}</span>
+                </div>
+                <div className={`${statCard} ${isCOD ? "border-[rgba(18,138,71,0.3)] bg-[var(--accent-soft)]" : ""}`}>
+                  <span className={sectionLabel}>Cobrança</span>
+                  <span className={`font-mono font-bold text-sm ${isCOD ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]"}`}>{isCOD ? codAmount : "Não"}</span>
                 </div>
               </div>
 
-              {/* 2. Morada, CP e Cidade */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="md:col-span-2 space-y-1.5">
-                  <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Morada de Entrega</label>
-                  <div className="relative">
-                    <input 
-                      type="text" 
-                      disabled
-                      value={recipientAddress}
-                      className="w-full pl-3.5 pr-8 py-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-md text-xs text-[var(--text-primary)] font-medium cursor-not-allowed select-none" 
-                    />
-                    <MapPin className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-tertiary)]" />
+              {/* Entidades & Localizações */}
+              <div className="space-y-2">
+                <span className={sectionLabel}>Entidades &amp; Localizações</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-[var(--surface-muted)] p-3.5 rounded-xl border border-[var(--border-subtle)]">
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wide flex items-center gap-1">
+                      <span className="text-[var(--accent)]">↑</span> Expedidor
+                    </span>
+                    <p className="font-bold text-xs text-[var(--text-primary)] break-words">{currentShipment.sender_name || "—"}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)] break-words">{currentShipment.sender_address || "—"}</p>
+                    <p className="text-[10px] font-mono text-[var(--text-tertiary)]">{currentShipment.sender_zip4 ? `${currentShipment.sender_zip4}${currentShipment.sender_zip3 ? `-${currentShipment.sender_zip3}` : ""}` : "—"}</p>
+                    {(details?.senderPhone || currentShipment.sender_phone) && (
+                      <p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5"><Phone className="w-3 h-3 text-[var(--text-tertiary)]" />{details?.senderPhone || currentShipment.sender_phone}</p>
+                    )}
+                  </div>
+                  <div className="space-y-1 min-w-0 sm:border-l sm:border-[var(--border-subtle)] sm:pl-2.5 border-t sm:border-t-0 border-[var(--border-subtle)] pt-2.5 sm:pt-0">
+                    <span className="text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wide flex items-center gap-1">
+                      <MapPin className="w-2.5 h-2.5 text-[var(--status-info)]" /> Destinatário
+                    </span>
+                    <p className="font-bold text-xs text-[var(--text-primary)] break-words">{recipientName || "—"}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)] break-words">{recipientAddress || "—"}</p>
+                    <p className="text-[10px] font-mono text-[var(--text-tertiary)]">
+                      {[recipientZip, details?.recipientCity || recipientCity, details?.recipientCountry ? countryNamePt(details.recipientCountry) : null].filter(Boolean).join(" · ") || "—"}
+                    </p>
+                    {currentShipment.recipient_phone && (
+                      <p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5"><Phone className="w-3 h-3 text-[var(--text-tertiary)]" />{currentShipment.recipient_phone}</p>
+                    )}
+                    {currentShipment.recipient_email && (
+                      <p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5 break-all"><Mail className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />{currentShipment.recipient_email}</p>
+                    )}
                   </div>
                 </div>
+              </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">CP & Cidade</label>
-                  <div className="flex gap-2">
-                    <input 
-                      type="text" 
-                      disabled
-                      value={recipientZip || "—"}
-                      className="w-1/2 px-2.5 py-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-md text-xs font-mono font-bold text-[var(--text-primary)] cursor-not-allowed select-none" 
-                    />
-                    <input 
-                      type="text" 
-                      disabled
-                      value={recipientCity || "Portugal"}
-                      className="w-1/2 px-2.5 py-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-md text-xs font-medium text-[var(--text-primary)] cursor-not-allowed select-none" 
-                    />
-                  </div>
+              {/* Carga & Medidas */}
+              <div className="space-y-2">
+                <span className={sectionLabel}>Carga &amp; Medidas declaradas</span>
+                <div className="bg-[var(--surface-bg)] p-3.5 rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+                  {detailRow("Volumes", `${details?.packageCount ?? volumes} volume(s)`)}
+                  {detailRow("Peso declarado", kg(details?.weightKg))}
+                  {details?.parcelWeightsKg && details.parcelWeightsKg.length > 1 && detailRow("Peso por volume", details.parcelWeightsKg.map(w => kg(w)).join(" · "))}
+                  {details?.dimensionsCm && detailRow("Dimensões (C × L × A)", `${details.dimensionsCm.length} × ${details.dimensionsCm.width} × ${details.dimensionsCm.height} cm`)}
+                  {details?.volumetricWeightKg ? detailRow("Peso volumétrico", kg(details.volumetricWeightKg)) : null}
+                  {detailRow("Peso faturado", kg(details?.billingWeightKg ?? details?.weightKg))}
+                  {details?.islandTransportMode && detailRow("Transporte para ilhas", details.islandTransportMode === "air" ? "Aéreo" : details.islandTransportMode === "sea" ? "Marítimo" : "Outro")}
+                  {details === undefined && <p className="pt-2 text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" />A carregar detalhes…</p>}
                 </div>
-
               </div>
 
               <CarrierMeasurementsPanel shipmentId={currentShipment.rawId || currentShipment.id} syncing={isSyncing}
@@ -870,107 +840,27 @@ setTimelineEvents(data || [])
                   onUpdateShipment?.(updated)
                 }} />
 
-              {/* 3. Telefone, Email e Volumes */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Telemóvel Dest.</label>
-                  <div className="relative">
-                    <input 
-                      type="text" 
-                      disabled
-                      value={recipientPhone}
-                      className="w-full pl-3.5 pr-8 py-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-md text-xs text-[var(--text-primary)] font-medium cursor-not-allowed select-none" 
-                    />
-                    <Phone className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-tertiary)]" />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Email Dest.</label>
-                  <div className="relative">
-                    <input 
-                      type="text" 
-                      disabled
-                      value={recipientEmail}
-                      className="w-full pl-3.5 pr-8 py-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-md text-xs text-[var(--text-primary)] font-medium cursor-not-allowed select-none" 
-                    />
-                    <Mail className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-tertiary)]" />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Nº Volumes</label>
-                  <input 
-                    type="text" 
-                    disabled
-                    value={`${volumes} volume(s)`}
-                    className="w-full px-3 py-2.5 bg-[var(--surface-muted)] border border-[var(--border-subtle)] rounded-md text-xs font-mono font-bold text-[var(--text-primary)] cursor-not-allowed select-none" 
-                  />
-                </div>
-              </div>
-
-              {/* 4. Serviço Escolhido */}
-              <div className="bg-[var(--surface-muted)] p-4 rounded-xl border border-[var(--border-subtle)] space-y-2">
-                <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Serviço de Transporte Linke</label>
-                <div className="flex items-center gap-3">
-                  {getShipmentCarrierLogo(currentShipment) ? (
-                    <div className="w-8 h-8 rounded-md bg-[var(--surface-bg)] border border-[var(--border-strong)] p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img 
-                        src={getShipmentCarrierLogo(currentShipment)} 
-                        alt="Logo" 
-                        className="max-w-full max-h-full object-contain" 
-                      />
-                    </div>
-                  ) : (
-                    <Truck className="w-5 h-5 text-[var(--accent)]" />
-                  )}
-                  <div className="flex flex-col">
-                    <span className="font-bold text-xs text-[var(--text-primary)] uppercase tracking-wide">{getClientServiceName(serviceType)}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* 5. Serviços Especiais */}
+              {/* Serviços adicionais */}
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Serviços Especiais & Suplementares</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  
-                  {/* Cobrança */}
-                  <div className={`p-3 rounded-md border ${isCOD ? "bg-[var(--accent-soft)] border-[var(--accent)] shadow-2xs" : "bg-[var(--surface-muted)] border-[var(--border-subtle)] opacity-70"}`}>
-                    <div className="flex items-center justify-between">
-                      <span className={`font-bold text-xs uppercase tracking-wider ${isCOD ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]"}`}>Cobrança / COD</span>
-                      {isCOD && <span className="font-mono font-bold text-[var(--status-success)] text-xs">{codAmount}</span>}
-                    </div>
-                  </div>
-
-                  {/* Frágil */}
-                  <div className={`p-3 rounded-md border ${isFragil ? "bg-[var(--accent-soft)] border-[var(--accent)] shadow-2xs" : "bg-[var(--surface-muted)] border-[var(--border-subtle)] opacity-70"}`}>
-                    <div className="flex items-center gap-2">
-                      <input type="checkbox" checked={isFragil} disabled className="w-3.5 h-3.5 rounded text-[var(--accent)] cursor-not-allowed border-[var(--border-strong)]" />
-                      <span className={`font-bold text-xs uppercase tracking-wider ${isFragil ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]"}`}>Mercadoria Frágil</span>
-                    </div>
-                  </div>
-
-                  {/* SMS Notification */}
-                  <div className={`p-3 rounded-md border ${isSMS ? "bg-[var(--accent-soft)] border-[var(--accent)] shadow-2xs" : "bg-[var(--surface-muted)] border-[var(--border-subtle)] opacity-70"}`}>
-                    <div className="flex items-center gap-2">
-                      <input type="checkbox" checked={isSMS} disabled className="w-3.5 h-3.5 rounded text-[var(--accent)] cursor-not-allowed border-[var(--border-strong)]" />
-                      <span className={`font-bold text-xs uppercase tracking-wider ${isSMS ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]"}`}>Alerta SMS Tracking</span>
-                    </div>
-                  </div>
-
+                <span className={sectionLabel}>Serviços adicionais</span>
+                <div className="bg-[var(--surface-bg)] p-3.5 rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+                  {detailRow("Cobrança (COD)", isCOD ? codAmount : "Não", isCOD ? "text-[var(--accent)]" : undefined)}
+                  {details?.specialFeesDescription && detailRow("Serviços especiais", details.specialFeesDescription)}
+                  {details?.isReturn && detailRow("Tipo", "Guia de devolução")}
+                  {details?.weightAdjustedAt && detailRow("Ajuste de peso", `Ajustado ao peso medido pela transportadora a ${new Date(details.weightAdjustedAt).toLocaleDateString("pt-PT")}`)}
+                  {details?.priceAdjustedAt && detailRow("Ajuste de preço", `Preço revisto pela Linke a ${new Date(details.priceAdjustedAt).toLocaleDateString("pt-PT")}`)}
                 </div>
               </div>
 
-              {/* 6. Preço do envio: same breakdown as the checkout */}
+              <ShipmentNotesSection shipmentId={currentShipment.id} />
+
+              {/* Preço do envio: same breakdown as the checkout */}
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs">Preço do Envio</label>
-                <div className="bg-[var(--surface-bg)] p-4 rounded-xl border border-[var(--border-subtle)]">
+                <span className={sectionLabel}>Preço do envio</span>
+                <div className="bg-[var(--surface-bg)] p-3.5 rounded-xl border border-[var(--border-subtle)]">
                   <ShipmentChargeBreakdown shipmentId={String(currentShipment.rawId || currentShipment.id)} sellPrice={currentShipment.sell_price} />
                 </div>
               </div>
-
             </div>
           )}
 

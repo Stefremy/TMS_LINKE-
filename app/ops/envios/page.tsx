@@ -8,6 +8,7 @@ import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions"
 import { getClientesAction } from "@/app/actions/clientes"
 import { EnviosClient } from "./components/EnviosClient"
 import { loadOnlineOrderLinks, onlineOrderBadges } from "@/lib/ecommerce/online-order-links"
+import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
 
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { pickupDateDisplay } from "@/lib/services/shipments/shipment-pickup-dates"
@@ -49,10 +50,13 @@ export default async function EnviosPage(props: { searchParams?: Promise<Record<
 
   const recolhas = recolhasResult.data || []
 
-  // Shipments created from imported web-store orders get a marker in the list.
-  const onlineOrders = await loadOnlineOrderLinks(supabase, ctx.tenant_id, {
-    shipmentKeys: paginatedResult.data.flatMap((s) => [s.id, s.tracking_number, s.carrier_tracking_number].filter(Boolean) as string[]),
-  }).then(onlineOrderBadges).catch(() => ({} as ReturnType<typeof onlineOrderBadges>))
+  // Shipments created from imported web-store orders get a marker in the list; COD ones show their amount.
+  const [onlineOrders] = await Promise.all([
+    loadOnlineOrderLinks(supabase, ctx.tenant_id, {
+      shipmentKeys: paginatedResult.data.flatMap((s) => [s.id, s.tracking_number, s.carrier_tracking_number].filter(Boolean) as string[]),
+    }).then(onlineOrderBadges).catch(() => ({} as ReturnType<typeof onlineOrderBadges>)),
+    attachCodFromSnapshots(supabase, ctx.tenant_id, paginatedResult.data).catch(() => undefined),
+  ])
 
   // Map to the shape expected by EnviosClient (formerly mock data)
   const mappedEnvios = paginatedResult.data.map((s) => {

@@ -10,6 +10,7 @@ import { getServiceIslandTransportMode, isPortugueseIslandDestination, type Isla
 import { shipmentOverrideError } from "@/lib/services/shipments/shipment-form-authorization"
 import { calculateOversizeSurcharge } from "@/lib/pricing/oversize-surcharge"
 import { createAdminClient } from "@/lib/supabase/server"
+import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
 import { revalidatePath } from "next/cache"
 import { after as runAfterResponse } from "next/server"
 import { randomInt } from "node:crypto"
@@ -201,8 +202,12 @@ export async function getClientPortalStatsAction(clientId?: string, clientName?:
   const latestInvoice = clientStatements.find((stmt) => stmt.moloni_document_number || stmt.moloni_document_id || stmt.statement_number)
 
   const visibleShipments = clientShipments.slice(0, 500)
-  const parcelSummaries = await loadShipmentParcelSummaries(createAdminClient(), ctx.tenant_id, visibleShipments)
-    .catch(() => new Map())
+  const listDb = createAdminClient()
+  const [parcelSummaries] = await Promise.all([
+    loadShipmentParcelSummaries(listDb, ctx.tenant_id, visibleShipments).catch(() => new Map()),
+    // COD lives in the shipment snapshots; without it the list just shows no COD marker.
+    attachCodFromSnapshots(listDb, ctx.tenant_id, visibleShipments).catch(() => undefined),
+  ])
   const displayShipments = visibleShipments.map(shipment => ({
     ...shipment,
     parcel_summary: parcelSummaries.get(shipment.id) || null,

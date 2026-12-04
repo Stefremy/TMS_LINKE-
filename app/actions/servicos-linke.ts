@@ -9,7 +9,7 @@ import { isCorreosSingleParcelService } from "@/lib/services/correos/shipment-po
 import correosProducts from "@/lib/services/correos/product-catalog.json"
 
 import { getServiceIslandTransportMode } from "@/lib/services/shipment-service-options"
-import { isMainlandOnlyService } from "@/lib/pricing/calculate-shipment-price"
+import { isMainlandOnlyService, resolveZoneTierOverrides } from "@/lib/pricing/calculate-shipment-price"
 import { getServiceParcelLimitProduct } from "@/lib/pricing/oversize-surcharge"
 
 import { revalidatePath } from "next/cache"
@@ -23,7 +23,10 @@ import {
   isPrimordialServico,
 } from "@/app/ops/configuracao/servicos/types"
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions"
-import { getTenantId, requireUser, requireEmployee } from "@/lib/auth/context"
+import { getTenantId, requireUser, requireEmployee, requireClientAccess } from "@/lib/auth/context"
+import { buildServicePriceSheet, ServicePriceSheetError } from "@/lib/services/pricing/service-price-sheet"
+import { materializeClientWeightTiers } from "@/lib/pricing/client-weight-tiers"
+import { getClientServiceName } from "@/lib/services/client-service-label"
 import { buildOfficialLinkeInternationalZones, buildOfficialCeTruckZones } from "@/lib/services/geo/international-zones"
 import { isTemporarilyWithdrawnService } from "@/lib/services/service-availability"
 import {
@@ -758,6 +761,11 @@ export async function getServicosLinkeAction(): Promise<ServicoLinke[]> {
   const ctx = await requireUser()
   // Authorization and cost redaction must depend only on the verified session.
   const isClient = ctx.role === "client"
+  return loadServicosLinke(ctx.tenant_id, isClient ? ctx.client_id ?? "" : null, isClient)
+}
+
+/** Not exported: callers decide the client scope and redaction from a verified session. */
+async function loadServicosLinke(tenantId: string, clientScope: string | null, redact: boolean): Promise<ServicoLinke[]> {
   const supabase = createAdminClient()
 
   // 0. Obter lista de IDs eliminados (tombstones)
@@ -766,7 +774,7 @@ export async function getServicosLinkeAction(): Promise<ServicoLinke[]> {
     const { data: deletedLogs } = await supabase
       .from("audit_log")
       .select("details")
-      .eq("tenant_id", ctx.tenant_id)
+      .eq("tenant_id", tenantId)
       .eq("action", "deleted_servico_linke")
 
     if (deletedLogs) {
@@ -784,7 +792,7 @@ export async function getServicosLinkeAction(): Promise<ServicoLinke[]> {
       const { data, error } = await supabase
         .from("servicos_linke")
         .select("*")
-        .eq("tenant_id", ctx.tenant_id)
+        .eq("tenant_id", tenantId)
         .order("created_at", { ascending: true })
 
       if (!error && data && data.length > 0) {
@@ -793,11 +801,11 @@ export async function getServicosLinkeAction(): Promise<ServicoLinke[]> {
           .sort((a, b) => getCarrierRank(a) - getCarrierRank(b))
           .map((s) => normalizeLoadedServico(s))
           .filter((s) => {
-            if (isClient && s.client_id && s.client_id !== ctx.client_id) return false;
+            if (clientScope !== null && s.client_id && s.client_id !== clientScope) return false;
             return true;
           })
           .map((s) => {
-            if (isClient) {
+            if (redact) {
               return {
                 ...s,
                 global_markup_pct: undefined,
@@ -831,7 +839,7 @@ export async function getServicosLinkeAction(): Promise<ServicoLinke[]> {
     const { data: logs } = await supabase
       .from("audit_log")
       .select("*")
-      .eq("tenant_id", ctx.tenant_id)
+      .eq("tenant_id", tenantId)
       .eq("action", "servicos_linke_data")
       .order("created_at", { ascending: true })
 
@@ -851,11 +859,11 @@ export async function getServicosLinkeAction(): Promise<ServicoLinke[]> {
     .sort((a, b) => getCarrierRank(a) - getCarrierRank(b))
     .map((s) => normalizeLoadedServico(s))
     .filter((s) => {
-      if (isClient && s.client_id && s.client_id !== ctx.client_id) return false;
+      if (clientScope !== null && s.client_id && s.client_id !== clientScope) return false;
       return true;
     })
     .map((s) => {
-      if (isClient) {
+      if (redact) {
         return {
           ...s,
           global_markup_pct: undefined,
@@ -1235,4 +1243,33 @@ export async function getServicosDashboardDataAction() {
     canManageCreatedTables: hasPermission(ctx, PERMISSIONS.editCreatedTables),
     canManageBaseTables: canManagePrimordialServices(ctx),
   }
+}
+
+export type ClientPriceTable = { id: string; fuelPct: number } & (
+  | { sheet: import("@/lib/services/pricing/service-price-sheet").ServicePriceSheet; error?: undefined }
+  | { sheet?: undefined; name: string; error: string })
+
+/**
+ * The client's own sale prices for each service it may use: its per-tier prices or custom weight
+ * tiers applied over the service table. Only the customer-safe sheet leaves the server.
+ */
+export async function getClientPriceTablesAction(clientId: string): Promise<ClientPriceTable[]> {
+  const ctx = await requireClientAccess(clientId)
+  // Loaded here, not at the top: the clients module pulls navigation code into every services import.
+  const { getClientesAction } = await import("@/app/actions/clientes")
+  const client = (await getClientesAction(clientId)).find(c => c.id === clientId)
+  if (!client) throw new Error("Cliente inválido.")
+  const services = await loadServicosLinke(ctx.tenant_id, clientId, false)
+  const assigned = Array.isArray(client.assigned_linke_service_ids) ? new Set(client.assigned_linke_service_ids) : null
+  return services.filter(s => s.is_active !== false && (!assigned || assigned.has(s.id))).map(service => {
+    const fuelPct = client.pricing?.standard_fuel_surcharge_pct ?? service.fuel_surcharge_pct ?? client.pricing?.fuel_surcharge_pct ?? 12.5
+    const own = { ...service, zones: (service.zones || []).map(zone => ({ ...zone,
+      tiers: (resolveZoneTierOverrides(client.pricing?.service_weight_tiers, service, zone.zone_code)
+        ?? materializeClientWeightTiers(zone.tiers || [], resolveZoneTierOverrides(client.custom_tier_overrides, service, zone.zone_code))) as ZonePriceMatrix["tiers"] })) }
+    try { return { id: service.id, fuelPct, sheet: buildServicePriceSheet(own) } }
+    catch (error) {
+      if (!(error instanceof ServicePriceSheetError)) throw error
+      return { id: service.id, fuelPct, name: getClientServiceName(service.name), error: "Tabela em revisão pela Linke. Contacte o apoio para obter os preços." }
+    }
+  })
 }

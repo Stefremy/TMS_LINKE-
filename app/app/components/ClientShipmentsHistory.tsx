@@ -22,6 +22,7 @@ import { getShipmentCarrierLogo } from "@/lib/carrier-logos"
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { useClientScope } from "./ClientScope"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
+import { CodIcon } from "@/components/shipments/CodIcon"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
 import { useTrackingPolling } from "@/lib/hooks/useTrackingPolling"
@@ -426,6 +427,7 @@ export function ClientShipmentsHistory() {
                         >
                           <span className="truncate">{primaryDisplay}</span>
                           <OnlineOrderIcon order={onlineOrderFor(envio)} />
+                          <CodIcon shipment={envio} />
                         </button>
                         {secondaryDisplay && (
                           <div className="font-mono text-xs text-[var(--text-tertiary)] truncate">
@@ -559,6 +561,7 @@ export function ClientShipmentsHistory() {
                             >
                               <span>{primaryDisplay}</span>
                               <OnlineOrderIcon order={onlineOrderFor(envio)} />
+                          <CodIcon shipment={envio} />
                             </button>
                             {secondaryDisplay && (
                               <div className="flex items-center gap-1 font-mono text-xs font-semibold text-[var(--text-secondary)] mt-0.5" title={isCorreos ? "Expedición / Rastreio Correos Express" : "Objeto / Guia CTT Expresso"}>

@@ -57,6 +57,7 @@ import { ClientTopUpModal } from "@/app/app/components/ClientTopUpModal"
 import { useClientScope } from "./ClientScope"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
+import { CodIcon } from "@/components/shipments/CodIcon"
 import { ClientSupportRequestDialog, shipmentSupportPrefill } from "./ClientSupportRequest"
 import { useClientMessageCounter } from "./ClientMessages"
 import { generateCttAcceptanceCertificateAction, downloadCttAcceptanceCertificateAction } from "@/app/actions/shipment-manifests"
@@ -891,6 +892,7 @@ export function ClientDashboard() {
                         >
                           <span className="truncate">{primaryDisplay}</span>
                           <OnlineOrderIcon order={onlineOrderFor(shipment)} />
+                          <CodIcon shipment={shipment} />
                         </button>
                         {secondaryDisplay && (
                           <div className="font-mono text-xs text-[var(--text-tertiary)] truncate">
@@ -1081,6 +1083,7 @@ export function ClientDashboard() {
                               >
                                 <span>{primaryDisplay}</span>
                                 <OnlineOrderIcon order={onlineOrderFor(shipment)} />
+                                <CodIcon shipment={shipment} />
                               </button>
                               {secondaryDisplay && (
                                 <div className="flex items-center gap-1 font-mono text-xs font-semibold text-[var(--text-secondary)] mt-0.5" title={isCorreos ? "Expedición / Rastreio Correos Express" : "Objeto / Guia CTT Expresso"}>

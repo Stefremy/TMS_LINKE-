@@ -25,7 +25,8 @@ import {
   Package,
   Calendar,
   Layers,
-  ChevronRight
+  ChevronRight,
+  Banknote
 } from "lucide-react"
 import { RefreshIcon } from "@/components/ui/refresh-icon"
 import { getCarrierLogo } from "@/lib/carrier-logos"
@@ -39,6 +40,7 @@ import { Button } from "@/components/ui/button"
 import { CarrierMeasurementsPanel } from '@/components/shipments/CarrierMeasurementsPanel'
 import { ShipmentChargeBreakdown } from "@/components/shipments/ShipmentChargeBreakdown"
 import { ShipmentPriceEditor } from "./ShipmentPriceEditor"
+import { codCents } from "@/lib/services/reembolsos/client-cod"
 
 interface ShipmentLateralDrawerProps {
   shipment: ShipmentDrawerRecord | null
@@ -108,6 +110,9 @@ export function ShipmentLateralDrawer({
   if (!isOpen || !shipment) return null
 
   // Normalizar campos
+  const codAmountCents = codCents(shipment.cod_value ?? shipment.cod_amount)
+  const codLabel = codAmountCents ? (codAmountCents / 100).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })
+    : shipment.is_cod || (shipment as { cod_enabled?: boolean }).cod_enabled ? "Sim" : null
   const isCorreos = shipment.carrier_code === "correos" || 
                     shipment.carrier_code === "correos_express" ||
                     (typeof shipment.service_type === "string" && shipment.service_type.toLowerCase().includes("correos")) ||
@@ -359,6 +364,12 @@ export function ShipmentLateralDrawer({
             <span>Código de Barras Master:</span>
             <span className="font-semibold text-[var(--text-primary)]">{carrierCode}</span>
           </div>
+          {codLabel && (
+            <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
+              <span className="flex items-center gap-1.5"><Banknote aria-hidden className="w-3.5 h-3.5 text-[var(--accent)]" />Cobrança (COD):</span>
+              <span className="font-mono font-bold text-[var(--accent)]">{codLabel}</span>
+            </div>
+          )}
         </div>
 
         {/* Histórico de Rastreio (Timeline) */}

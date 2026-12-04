@@ -41,6 +41,7 @@ import { deleteShipmentsBulkAction, syncShipmentTrackingAction } from "@/app/act
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
+import { CodIcon } from "@/components/shipments/CodIcon"
 import { CountryFlag } from "@/components/shipments/CountryFlag"
 
 interface EnviosClientProps {
@@ -212,6 +213,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
   const dateError = shipmentFiltersError(filters)
 
   return (
+    <>
     <div data-expanded={isExpanded} className="tms-shipment-workspace mx-auto flex w-full min-w-0 flex-col gap-3 bg-transparent [--accent:#526B57] [--accent-hover:#435A48] [--accent-active:#3A4F3F] [--accent-soft:#E9EEE8] [--status-success:#526B57] [--status-success-soft:#E9EEE8] [--status-warning:#846C43] [--status-warning-soft:#F2EEE5] [--status-critical:#9A625D] [--status-critical-soft:#F2E8E6] [--status-info:#596F7C] [--status-info-soft:#EBF0F2]">
       
       <h1 className="sr-only">{viewMode === "envios" ? "Envios" : "Recolhas"}</h1>
@@ -503,6 +505,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                           {envio.trk?.id || "N/A"}
                         </button>
                         <OnlineOrderIcon order={envio.onlineOrder} />
+                        <CodIcon shipment={envio.rawShipment} />
                         <span className="px-1.5 py-0.2 bg-[var(--accent)] text-white text-[8px] font-bold rounded uppercase">
                           {envio.trk?.tag || "A01"}
                         </span>
@@ -659,6 +662,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                       {envio.trk?.id || "N/A"}
                     </button>
                     <OnlineOrderIcon order={envio.onlineOrder} />
+                    <CodIcon shipment={envio.rawShipment} />
                     </div>
                     <span className="text-[var(--text-tertiary)] text-[12px]">{envio.trk?.date}</span>
                     {envio.trk?.ref && envio.trk.ref !== envio.trk.id && (
@@ -898,17 +902,6 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
         }}
       />
 
-      {selectedShipment && (
-        <ClientShipmentDetailModal 
-          shipment={selectedShipment} 
-          onClose={() => setSelectedShipment(null)}
-          onUpdateShipment={(updated) => {
-            setSelectedShipment(updated)
-            router.refresh()
-          }}
-        />
-      )}
-
       {manifestData && (
         <ManifestModal 
           isOpen={Boolean(manifestData)} 
@@ -921,5 +914,21 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
         />
       )}
     </div>
+
+    {/* Outside the sage workspace: the full detail keeps the Linke green of the rest of Ops.
+        Wrapped: the page backdrop sets position:relative on <main>'s direct children, which would undo the modal's fixed overlay. */}
+    {selectedShipment && (
+      <div>
+      <ClientShipmentDetailModal 
+        shipment={selectedShipment} 
+        onClose={() => setSelectedShipment(null)}
+        onUpdateShipment={(updated) => {
+          setSelectedShipment(updated)
+          router.refresh()
+        }}
+      />
+      </div>
+    )}
+    </>
   )
 }
