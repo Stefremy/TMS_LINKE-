@@ -38,9 +38,11 @@ export function ReembolsosWorkspace({data,error,batches,initialPeriod}:{data:Ops
   const matches=(id:string,...values:string[]) => (!client||id===client)&&(!search.trim()||normalize(values.join(' ')).includes(normalize(search.trim())))
   const names=new Intl.Collator('pt-PT',{sensitivity:'base',numeric:true})
   const availableIds=new Set(data?.clients.flatMap(c=>c.availableIds)||[])
-  const rows=(data?.rows||[]).filter(row=>matches(row.clientId,row.clientName,row.clientCode,row.tracking))
-    .filter(row=>tab==='available'?availableIds.has(row.id):tab==='paid'?row.state==='paid':tab==='disputes'?row.state==='review':tab==='receiving'?(row.delivered&&row.state==='unconfirmed'):row.delivered)
-    .filter(row=>!['all','receiving'].includes(tab)||Boolean(row.date&&row.date>=period.from&&row.date<=period.to))
+  // The tab badges count with this same filter, so a badge never promises rows the list hides.
+  const rowsFor=(t:Tab)=>(data?.rows||[]).filter(row=>matches(row.clientId,row.clientName,row.clientCode,row.tracking))
+    .filter(row=>t==='available'?availableIds.has(row.id):t==='paid'?row.state==='paid':t==='disputes'?row.state==='review':t==='receiving'?(row.delivered&&row.state==='unconfirmed'):row.delivered)
+    .filter(row=>!['all','receiving'].includes(t)||Boolean(row.date&&row.date>=period.from&&row.date<=period.to))
+  const rows=rowsFor(tab)
     .sort((a,b)=>{
       if(tab!=='all') return 0
       const tie=names.compare(a.clientName,b.clientName)||a.id.localeCompare(b.id)
@@ -50,7 +52,7 @@ export function ReembolsosWorkspace({data,error,batches,initialPeriod}:{data:Ops
     })
   const requests=(data?.requests||[]).filter(r=>r.state!=='paid'&&matches(r.clientId,r.clientName,r.clientCode,...r.tracking))
   const missing=(data?.missing||[]).filter(r=>(!client||r.clientId===client)&&(!search.trim()||normalize(`${r.tracking} ${r.filename}`).includes(normalize(search.trim()))))
-  const count=(id:Tab)=>!data?'—':id==='all'?data.rows.filter(r=>r.delivered).length:id==='receiving'?data.rows.filter(r=>r.delivered&&r.state==='unconfirmed').length:id==='available'?availableIds.size:id==='requested'?data.requests.filter(r=>r.state!=='paid').length:id==='paid'?data.rows.filter(r=>r.state==='paid').length:id==='disputes'?data.rows.filter(r=>r.state==='review').length+data.missing.length:batches.length
+  const count=(id:Tab)=>!data?'—':id==='requested'?requests.length:id==='disputes'?rowsFor('disputes').length+missing.length:id==='excel'?batches.filter(b=>!b.archivedAt).length:rowsFor(id).length
   const pages=Math.max(1,Math.ceil(rows.length/30)),current=Math.min(page,pages),visible=rows.slice((current-1)*30,current*30)
   async function run(work:()=>Promise<unknown>,message:string,after?:()=>void) {
     if(busy)return
@@ -72,7 +74,18 @@ export function ReembolsosWorkspace({data,error,batches,initialPeriod}:{data:Ops
   }
   const rowState=(r:OpsCodWorkflowRow)=>r.state==='paid'?'Pago ao cliente':r.state==='review'?'Em disputa / Rever':r.requested?'Solicitado':r.state==='statement'?'Disponível a devolver':'Por receber da transportadora'
   return <div className="space-y-4">
-    <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">Gestão de Reembolsos</h1><p className="mt-1 text-xs text-[var(--text-secondary)]">Cobranças entregues → cruzamento CTT → disponível por loja → pagamento ao cliente.</p></div><button type="button" className={button} disabled={busy} onClick={()=>router.refresh()}>Atualizar</button></header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">Gestão de Reembolsos</h1><p className="mt-1 text-xs text-[var(--text-secondary)]">Cobranças entregues → cruzamento CTT → disponível por loja → pagamento ao cliente.</p>
+      <details className="mt-2 max-w-3xl text-xs text-[var(--text-secondary)]"><summary className="cursor-pointer font-semibold text-[var(--accent)]">Como funciona, passo a passo</summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li><strong>Envio à cobrança:</strong> o cliente cria o envio com valor de cobrança. Até ser entregue não entra aqui.</li>
+          <li><strong>Entregue → «Por receber — CTT»:</strong> a CTT cobrou ao destinatário, mas a Linke ainda não recebeu o dinheiro.</li>
+          <li><strong>Importar o Excel CTT</strong> em «Importar / Cruzar Excel»: cada guia do extrato é cruzada com o envio (guia, cliente, valor, datas).</li>
+          <li><strong>Correspondência válida → «Disponível para solicitar»</strong> automaticamente. Diferenças vão para «Disputas / Divergências» e não entram no saldo.</li>
+          <li><strong>O cliente escolhe as guias e clica «Solicitar»</strong> na sua área → aparece em «Solicitados».</li>
+          <li><strong>A Linke transfere e clica «Registar pagamento»</strong> com data e referência → «Devolvidos / Pagos»; o cliente vê «Pago» e pode descarregar o comprovativo.</li>
+          <li><strong>Lotes:</strong> depois de tratado, arquive o extrato. Arquivar só o esconde da lista; continua a contar. Apagar retira as confirmações desse ficheiro.</li>
+        </ol>
+      </details></div><button type="button" className={button} disabled={busy} onClick={()=>router.refresh()}>Atualizar</button></header>
     <nav aria-label="Estados dos reembolsos" className="flex flex-wrap gap-2 rounded-xl border border-slate-300 bg-white p-2 shadow-sm">
       {tabs.map(item=><button
         key={item.id}

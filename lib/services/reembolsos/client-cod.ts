@@ -118,3 +118,20 @@ export function currentCodMonth(today: string) {
   end.setUTCMonth(end.getUTCMonth() + 1, 0)
   return { from: `${today.slice(0,7)}-01`, to: end.toISOString().slice(0,10) }
 }
+/** One stage per COD shipment, in the order of the Ops «Reembolsos» workflow (same tabs, same precedence). */
+export type CodStage = 'awaiting' | 'receiving' | 'available' | 'requested' | 'paid' | 'review'
+export const COD_STAGES: { id: CodStage; label: string; hint: string }[] = [
+  { id: 'awaiting', label: 'A aguardar entrega', hint: 'O envio ainda não foi entregue ao destinatário.' },
+  { id: 'receiving', label: 'Por receber', hint: 'Entregue; a aguardar o extrato da CTT que confirma a cobrança.' },
+  { id: 'available', label: 'Disponível para solicitar', hint: 'Confirmado pela CTT; pode pedir o reembolso em «A receber».' },
+  { id: 'requested', label: 'Solicitado', hint: 'Pedido enviado à Linke; a aguardar transferência.' },
+  { id: 'paid', label: 'Pago', hint: 'A Linke transferiu o valor para si.' },
+  { id: 'review', label: 'Em revisão', hint: 'Diferença no cruzamento; a Linke está a verificar.' },
+]
+export function codStage(row: ClientCodRow, claimedIds: Set<string>, availableIds: Set<string>): CodStage {
+  if (row.state === 'paid') return 'paid'
+  if (row.state === 'review') return 'review'
+  if (claimedIds.has(row.id)) return 'requested'
+  if (availableIds.has(row.id)) return 'available'
+  return deliveredClientCodRows([row]).length ? 'receiving' : 'awaiting'
+}

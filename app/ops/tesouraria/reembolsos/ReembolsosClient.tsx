@@ -1,4 +1,5 @@
 "use client"
+import { useRouter } from "next/navigation"
 import { notify } from "@/lib/notify"
 import { errorMessage } from "@/lib/errors"
 
@@ -18,20 +19,19 @@ import {
   Package, 
   Download, 
   Trash2, 
-  Filter, 
-  RotateCcw,
-  CheckCircle2,
+  Archive,
+  ArchiveRestore,
   AlertCircle,
-  Clock,
-  ArrowRight
+  Clock
 } from "lucide-react"
-import type { ReembolsoBatch, ClientReembolsoSummary, ReembolsoMatchedItem } from "@/lib/services/reembolsos/types"
+import type { ReembolsoBatch } from "@/lib/services/reembolsos/types"
 import { 
   processReembolsoUploadAction,
   previewReembolsoReconciliationAction, 
   loadSampleCttFileAction, 
   markClientReembolsoPaidAction,
-  deleteReembolsoBatchAction
+  deleteReembolsoBatchAction,
+  setReembolsoBatchArchivedAction
 } from "@/app/actions/reembolsos"
 
 interface ReembolsosClientProps {
@@ -41,8 +41,11 @@ interface ReembolsosClientProps {
 }
 
 export default function ReembolsosClient({ initialBatches, managePayments = true, onViewDisputes }: ReembolsosClientProps) {
+  const router = useRouter()
   const [batches, setBatches] = React.useState<ReembolsoBatch[]>(initialBatches)
-  const [selectedBatch, setSelectedBatch] = React.useState<ReembolsoBatch | null>(initialBatches[0] || null)
+  const [selectedBatch, setSelectedBatch] = React.useState<ReembolsoBatch | null>(initialBatches.find(b => !b.archivedAt) || null)
+  const [lotView, setLotView] = React.useState<"active" | "archived">("active")
+  const [lotSearch, setLotSearch] = React.useState("")
   const [activeTab, setActiveTab] = React.useState<"clientes" | "guias" | "historico">("clientes")
   
   // Upload state
@@ -160,18 +163,91 @@ export default function ReembolsosClient({ initialBatches, managePayments = true
 
   // Delete batch
   const handleDeleteBatch = async (batchId: string) => {
-    if (!window.confirm("Confirmar a remoção deste lote de reconciliação?")) return
+    if (!window.confirm("Apagar este lote importado? As guias deixam de contar como confirmadas por este ficheiro e saem das divergências. Os envios não são alterados.")) return
     const res = await deleteReembolsoBatchAction(batchId)
     if (res.success) {
       const remaining = batches.filter(b => b.id !== batchId)
       setBatches(remaining)
       if (selectedBatch?.id === batchId) {
-        setSelectedBatch(remaining[0] || null)
+        setSelectedBatch(remaining.find(b => !b.archivedAt) || null)
       }
+      router.refresh() // the tab counts and disputes come from the server
     } else {
       notify.error(res.error || "Erro ao apagar lote.")
     }
   }
+
+  const handleArchiveBatch = async (batch: ReembolsoBatch, archived: boolean) => {
+    const res = await setReembolsoBatchArchivedAction(batch.id, archived)
+    if (!res.success) return notify.error(res.error || "Não foi possível atualizar o lote.")
+    const updated = { ...batch, archivedAt: res.archivedAt }
+    const next = batches.map(b => b.id === batch.id ? updated : b)
+    setBatches(next)
+    if (selectedBatch?.id === batch.id) setSelectedBatch(archived ? next.find(b => !b.archivedAt) || null : updated)
+    notify.success(archived ? "Lote arquivado. Continua a contar no cruzamento; consulte-o em «Lotes importados» → Arquivados." : "Lote reposto nos lotes ativos.")
+    router.refresh()
+  }
+  const activeLots = batches.filter(b => !b.archivedAt)
+  const archivedLots = batches.filter(b => b.archivedAt)
+  const shownLots = (lotView === "active" ? activeLots : archivedLots)
+    .filter(b => !lotSearch.trim() || b.filename.toLowerCase().includes(lotSearch.trim().toLowerCase()))
+  const lotButton = "inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] font-semibold text-xs text-[var(--text-primary)] transition-colors cursor-pointer hover:bg-[var(--surface-muted)]"
+  const lotsTable = (
+    <div className="bg-[var(--surface-bg)] border border-[var(--border-subtle)] rounded-xl shadow-2xs overflow-hidden">
+      <div className="p-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center gap-2 text-xs">
+        <div role="group" aria-label="Estado dos lotes" className="flex gap-1">
+          {([["active", "Ativos", activeLots.length], ["archived", "Arquivados", archivedLots.length]] as const).map(([id, label, n]) => (
+            <button key={id} type="button" aria-pressed={lotView === id} onClick={() => setLotView(id)}
+              className={`px-3 py-1.5 rounded-md font-semibold ${lotView === id ? "bg-[var(--accent)] text-white" : "bg-[var(--surface-muted)] text-[var(--text-secondary)]"}`}>
+              {label} <span className="tabular-nums">({n})</span>
+            </button>
+          ))}
+        </div>
+        <input aria-label="Pesquisar lote por ficheiro" placeholder="Pesquisar ficheiro…" value={lotSearch} onChange={e => setLotSearch(e.target.value)}
+          className="ml-auto rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2.5 py-1.5" />
+      </div>
+      <p className="px-3 pt-2 text-[11px] text-[var(--text-secondary)]">
+        {lotView === "active" ? "Extratos em uso. Arquive os que já estão tratados para manter esta lista curta." : "Extratos arquivados: só leitura do dia a dia, mas continuam a contar no cruzamento e nos saldos. Pode abrir, repor ou apagar."}
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs whitespace-nowrap">
+          <thead className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)] font-semibold uppercase tracking-wider">
+            <tr>
+              <th className="px-3.5 py-2.5">Ficheiro</th>
+              <th className="px-3.5 py-2.5">Transportadora</th>
+              <th className="px-3.5 py-2.5">Importado</th>
+              {lotView === "archived" && <th className="px-3.5 py-2.5">Arquivado</th>}
+              <th className="px-3.5 py-2.5 text-center">Guias confirmadas</th>
+              <th className="px-3.5 py-2.5 text-right">Montante</th>
+              <th className="px-3.5 py-2.5 text-right">Ações</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]">
+            {shownLots.map(batch => (
+              <tr key={batch.id} className={selectedBatch?.id === batch.id ? "bg-[var(--accent-soft)]/40" : "hover:bg-[var(--surface-muted)]/40"}>
+                <td className="px-3.5 py-2 font-semibold text-[var(--text-primary)]"><span className="inline-flex items-center gap-2"><FileText className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />{batch.filename}</span></td>
+                <td className="px-3.5 py-2 font-mono text-[11px] uppercase text-[var(--text-secondary)] font-bold">{batch.carrier}</td>
+                <td className="px-3.5 py-2 text-[var(--text-secondary)]">{new Date(batch.created_at).toLocaleString("pt-PT")}</td>
+                {lotView === "archived" && <td className="px-3.5 py-2 text-[var(--text-secondary)]">{batch.archivedAt ? new Date(batch.archivedAt).toLocaleDateString("pt-PT") : "—"}</td>}
+                <td className="px-3.5 py-2 text-center tabular-nums"><span className="font-bold text-[var(--status-success)]">{batch.matchedCount}</span><span className="text-[var(--text-tertiary)]"> / {batch.totalItems}</span></td>
+                <td className="px-3.5 py-2 text-right font-mono font-bold">{batch.totalAmount.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€</td>
+                <td className="px-3.5 py-2 text-right">
+                  <div className="inline-flex gap-1.5">
+                    <button type="button" className={lotButton} onClick={() => { setSelectedBatch(batch); setActiveTab("clientes") }}>Abrir</button>
+                    <button type="button" className={lotButton} onClick={() => handleArchiveBatch(batch, !batch.archivedAt)}>
+                      {batch.archivedAt ? <><ArchiveRestore className="w-3 h-3" />Repor</> : <><Archive className="w-3 h-3" />Arquivar</>}
+                    </button>
+                    <button type="button" className={`${lotButton} hover:text-[var(--status-critical)]`} onClick={() => handleDeleteBatch(batch.id)}><Trash2 className="w-3 h-3" />Apagar</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {!shownLots.length && <tr><td colSpan={7} className="p-6 text-center text-[var(--text-secondary)]">{lotView === "active" ? "Sem lotes ativos. Importe um extrato ou consulte os arquivados." : "Sem lotes arquivados."}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
 
   // Export CSV
   const handleExportCsv = () => {
@@ -310,8 +386,16 @@ export default function ReembolsosClient({ initialBatches, managePayments = true
             </button>
           </div>
         </div>
-      ) : (
+      ) : null}
+      {!selectedBatch && batches.length > 0 && lotsTable}
+      {selectedBatch && (
         <>
+          {selectedBatch.archivedAt && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3.5 py-2 text-xs text-[var(--text-secondary)]">
+              <span><Archive className="mr-1.5 inline w-3.5 h-3.5" />Lote arquivado em {new Date(selectedBatch.archivedAt).toLocaleDateString("pt-PT")}. Está em consulta; continua a contar no cruzamento.</span>
+              <button type="button" className={lotButton} onClick={() => handleArchiveBatch(selectedBatch, false)}><ArchiveRestore className="w-3 h-3" />Repor nos ativos</button>
+            </div>
+          )}
           {/* 3. Métricas Corporativas (KPIs) */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="bg-[var(--surface-bg)] p-3.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs">
@@ -391,7 +475,23 @@ export default function ReembolsosClient({ initialBatches, managePayments = true
                 <span>Exportar CSV</span>
               </button>
 
-              {batches.length > 1 && (
+              <button
+                type="button"
+                onClick={() => handleDeleteBatch(selectedBatch.id)}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-[var(--surface-bg)] hover:text-[var(--status-critical)] text-[var(--text-primary)] font-semibold text-xs border border-[var(--border-subtle)] rounded-md transition-colors cursor-pointer shadow-2xs"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Apagar lote</span>
+              </button>
+
+              {!selectedBatch.archivedAt && (
+                <button type="button" onClick={() => handleArchiveBatch(selectedBatch, true)} className={lotButton}>
+                  <Archive className="w-3 h-3" />
+                  <span>Arquivar</span>
+                </button>
+              )}
+
+              {activeLots.length + (selectedBatch.archivedAt ? 1 : 0) > 1 && (
                 <select
                   value={selectedBatch.id}
                   onChange={(e) => {
@@ -400,7 +500,7 @@ export default function ReembolsosClient({ initialBatches, managePayments = true
                   }}
                   className="bg-[var(--surface-bg)] border border-[var(--border-subtle)] text-[var(--text-primary)] rounded-md px-2 py-1 text-xs font-semibold focus:outline-none"
                 >
-                  {batches.map(b => (
+                  {batches.filter(b => !b.archivedAt || b.id === selectedBatch.id).map(b => (
                     <option key={b.id} value={b.id}>
                       {b.filename} ({new Date(b.created_at).toLocaleDateString('pt-PT')})
                     </option>
@@ -454,9 +554,9 @@ export default function ReembolsosClient({ initialBatches, managePayments = true
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
-              <span>Histórico de Lotes</span>
+              <span>Lotes importados</span>
               <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[var(--surface-muted)] text-[var(--text-secondary)]">
-                {batches.length}
+                {activeLots.length}
               </span>
             </button>
           </div>
@@ -748,75 +848,8 @@ export default function ReembolsosClient({ initialBatches, managePayments = true
             </div>
           )}
 
-          {/* 8. TAB 3: HISTÓRICO DE LOTES */}
-          {activeTab === "historico" && (
-            <div className="bg-[var(--surface-bg)] border border-[var(--border-subtle)] rounded-xl shadow-2xs overflow-hidden">
-              <div className="p-3 border-b border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)]">
-                Lotes de Reembolso Anteriores ({batches.length})
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs whitespace-nowrap">
-                  <thead className="bg-[var(--surface-muted)] border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)] font-semibold uppercase tracking-wider">
-                    <tr>
-                      <th className="px-3.5 py-2.5">Ficheiro</th>
-                      <th className="px-3.5 py-2.5">Transportadora</th>
-                      <th className="px-3.5 py-2.5">Data Importação</th>
-                      <th className="px-3.5 py-2.5 text-center">Guias</th>
-                      <th className="px-3.5 py-2.5 text-center">Correspondência</th>
-                      <th className="px-3.5 py-2.5 text-right">Montante</th>
-                      <th className="px-3.5 py-2.5 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {batches.map((batch) => (
-                      <tr key={batch.id} className="hover:bg-[var(--surface-muted)]/40 transition-colors">
-                        <td className="px-3.5 py-2 font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                          <FileText className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
-                          <span>{batch.filename}</span>
-                        </td>
-                        <td className="px-3.5 py-2 font-mono text-[11px] uppercase text-[var(--text-secondary)] font-bold">
-                          {batch.carrier}
-                        </td>
-                        <td className="px-3.5 py-2 text-[var(--text-secondary)]">
-                          {new Date(batch.created_at).toLocaleString("pt-PT")}
-                        </td>
-                        <td className="px-3.5 py-2 text-center font-mono font-bold text-[var(--text-primary)]">
-                          {batch.totalItems}
-                        </td>
-                        <td className="px-3.5 py-2 text-center">
-                          <span className="font-bold text-[var(--status-success)]">{batch.matchedCount}</span>
-                          <span className="text-[var(--text-tertiary)] text-[11px]"> / {batch.totalItems}</span>
-                        </td>
-                        <td className="px-3.5 py-2 text-right font-mono font-bold text-[var(--text-primary)]">
-                          {batch.totalAmount.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
-                        </td>
-                        <td className="px-3.5 py-2 text-right space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedBatch(batch)
-                              setActiveTab("clientes")
-                            }}
-                            className="px-2.5 py-1 rounded bg-[var(--surface-muted)] hover:bg-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs transition-colors cursor-pointer"
-                          >
-                            Abrir
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteBatch(batch.id)}
-                            className="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--status-critical)] transition-colors cursor-pointer"
-                            title="Apagar este lote"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          {/* 8. TAB 3: LOTES IMPORTADOS (ativos e arquivados) */}
+          {activeTab === "historico" && lotsTable}
         </>
       )}
 

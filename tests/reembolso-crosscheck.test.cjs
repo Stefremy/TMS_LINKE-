@@ -66,3 +66,19 @@ test('missing tracking warning lists only absent guides and states that no custo
  assert.match(text(warning),/não entram em «A receber»/)
  assert.doesNotMatch(text(warning),/AMBIGUOUS|99,00/)
 })
+
+test('archiving a lot only flags it: same tenant only, data untouched, restore removes the flag',async()=>{
+ const {fakeSupabase}=require('./helpers/fake-supabase.cjs')
+ const lot={filename:'ctt-nov.xls',carrier:'ctt',items:[{carrierTracking:'X'}],clientSummaries:[{clientId:'c1',isPaid:true}]}
+ const tables={audit_log:[{id:'lot',tenant_id:'T1',action:'reembolso_batch',details:lot},{id:'foreign',tenant_id:'T2',action:'reembolso_batch',details:lot}]},db=fakeSupabase(tables)
+ const api=createLoader({'node:crypto':require('node:crypto'),fs:{},path:{},'fast-xml-parser':{XMLParser:class{}},'@/lib/auth/context':{requirePermission:async()=>({tenant_id:'T1',user:{id:'finance'}})},'@/lib/supabase/server':{createAdminClient:()=>db.client},'next/cache':{revalidatePath(){}}})('app/actions/reembolsos.ts')
+ const res=await api.setReembolsoBatchArchivedAction('lot',true)
+ assert.equal(res.success,true)
+ const saved=()=>tables.audit_log.find(r=>r.id==='lot').details
+ assert.equal(saved().archivedBy,'finance');assert.ok(saved().archivedAt)
+ assert.deepEqual(saved().clientSummaries,lot.clientSummaries);assert.deepEqual(saved().items,lot.items)
+ assert.equal((await api.setReembolsoBatchArchivedAction('foreign',true)).success,false)
+ assert.equal(tables.audit_log.find(r=>r.id==='foreign').details.archivedAt,undefined)
+ await api.setReembolsoBatchArchivedAction('lot',false)
+ assert.equal('archivedAt' in saved(),false)
+})

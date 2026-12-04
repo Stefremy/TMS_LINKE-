@@ -107,7 +107,7 @@ export async function getReembolsoBatchesAction(): Promise<ReembolsoBatch[]> {
       .eq("tenant_id", ctx.tenant_id)
       .eq("action", "reembolso_batch")
       .order("created_at", { ascending: false })
-      .limit(50)
+      .limit(200) // shortcut: newest 200 lots (archived included) are listed; page this when a tenant imports more
 
     if (error || !data) return []
 
@@ -191,6 +191,29 @@ export async function markClientReembolsoPaidAction(
     return { success: true }
   } catch {
     return { success: false, error: "Erro ao atualizar estado do reembolso." }
+  }
+}
+
+/** Archives or restores a lot. Only its visibility changes: reconciliation and payouts keep using it. */
+export async function setReembolsoBatchArchivedAction(batchId: string, archived: boolean): Promise<{ success: boolean; error?: string; archivedAt?: string }> {
+  const ctx = await requireReembolsoAccess()
+  if (typeof batchId !== "string" || !batchId.trim() || typeof archived !== "boolean") return { success: false, error: "Pedido inválido." }
+  try {
+    const supabase = createAdminClient()
+    const { data: record, error } = await supabase.from("audit_log").select("details")
+      .eq("tenant_id", ctx.tenant_id).eq("action", "reembolso_batch").eq("id", batchId).maybeSingle()
+    if (error || !record?.details) return { success: false, error: "Lote não encontrado." }
+    const rest: ReembolsoBatch = { ...(record.details as ReembolsoBatch) }
+    delete rest.archivedAt; delete rest.archivedBy
+    const archivedAt = archived ? new Date().toISOString() : undefined
+    const details = archived ? { ...rest, archivedAt, archivedBy: ctx.user.id } : rest
+    const { data: updated, error: updateErr } = await supabase.from("audit_log").update({ details })
+      .eq("tenant_id", ctx.tenant_id).eq("action", "reembolso_batch").eq("id", batchId).select("id").maybeSingle()
+    if (updateErr || !updated) return { success: false, error: "Não foi possível atualizar o lote." }
+    revalidatePath("/ops/tesouraria/reembolsos")
+    return { success: true, archivedAt }
+  } catch {
+    return { success: false, error: "Não foi possível atualizar o lote." }
   }
 }
 

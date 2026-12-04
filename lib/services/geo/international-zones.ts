@@ -493,25 +493,25 @@ export const CTT_CE_TRUCK_ZONES: Record<string, CeTruckZoneDefinition> = {
   "Zona 2": {
     code: "Zona 2",
     name: "Zona 2 — Europa Rodoviário (Camião)",
-    description: "Alemanha, Áustria, Bélgica, Eslováquia, Eslovénia, França, Grécia, Holanda, Hungria, Irlanda, Islândia, Itália, Lituânia, Luxemburgo, Reino Unido, República Checa, Suíça",
+    description: "Alemanha, Áustria, Bélgica, Eslováquia, Eslovénia, França, Grécia, Holanda, Hungria, Irlanda, Itália, Lituânia, Luxemburgo, República Checa",
     transitTime: "3-5 dias úteis",
-    sampleCountries: ["Alemanha", "França", "Holanda", "Bélgica", "Reino Unido", "Itália", "Áustria"],
+    sampleCountries: ["Alemanha", "França", "Holanda", "Bélgica", "Itália", "Áustria"],
     countries: [
-      "DE", "AT", "BE", "SK", "SI", "FR", "GR", "NL", "HU", "IE", "IS", "IT", "LT", "LU", "GB", "UK", "CZ", "CH",
-      "ALEMANHA", "AUSTRIA", "BELGICA", "ESLOVAQUIA", "ESLOVENIA", "FRANCA", "GRECIA", "HOLANDA", "HUNGRIA", "IRLANDA", "ISLANDIA", "ITALIA", "LITUANIA", "LUXEMBURGO", "REINO UNIDO", "REPUBLICA CHECA", "SUICA",
-      "GERMANY", "FRANCE", "NETHERLANDS", "HUNGARY", "IRELAND", "ICELAND", "ITALY", "LITHUANIA", "LUXEMBOURG", "UNITED KINGDOM", "CZECH REPUBLIC", "SWITZERLAND", "SLOVAKIA", "SLOVENIA"
+      "DE", "AT", "BE", "SK", "SI", "FR", "GR", "NL", "HU", "IE", "IT", "LT", "LU", "CZ",
+      "ALEMANHA", "AUSTRIA", "BELGICA", "ESLOVAQUIA", "ESLOVENIA", "FRANCA", "GRECIA", "HOLANDA", "HUNGRIA", "IRLANDA", "ITALIA", "LITUANIA", "LUXEMBURGO", "REPUBLICA CHECA",
+      "GERMANY", "FRANCE", "NETHERLANDS", "HUNGARY", "IRELAND", "ITALY", "LITHUANIA", "LUXEMBOURG", "CZECH REPUBLIC", "SLOVAKIA", "SLOVENIA"
     ]
   },
   "Zona 3": {
     code: "Zona 3",
     name: "Zona 3 — Europa Rodoviário (Camião)",
-    description: "Dinamarca, Estónia, Finlândia, Letónia, Malta, Noruega, Polónia, Suécia",
+    description: "Dinamarca, Estónia, Finlândia, Letónia, Malta, Polónia, Suécia",
     transitTime: "4-6 dias úteis",
-    sampleCountries: ["Polónia", "Suécia", "Dinamarca", "Finlândia", "Noruega"],
+    sampleCountries: ["Polónia", "Suécia", "Dinamarca", "Finlândia"],
     countries: [
-      "DK", "EE", "FI", "LV", "MT", "NO", "PL", "SE",
-      "DINAMARCA", "ESTONIA", "FINLANDIA", "LETONIA", "MALTA", "NORUEGA", "POLONIA", "SUECIA",
-      "DENMARK", "FINLAND", "LATVIA", "NORWAY", "POLAND", "SWEDEN", "MALTA", "ESTONIA"
+      "DK", "EE", "FI", "LV", "MT", "PL", "SE",
+      "DINAMARCA", "ESTONIA", "FINLANDIA", "LETONIA", "MALTA", "POLONIA", "SUECIA",
+      "DENMARK", "FINLAND", "LATVIA", "POLAND", "SWEDEN", "MALTA", "ESTONIA"
     ]
   }
 }

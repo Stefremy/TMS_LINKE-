@@ -52,6 +52,9 @@ export interface ReembolsoBatch {
   legacyPaidGroups?: number
   reconciliationVersion?: number
   reviewCount?: number
+  /** Archived lots leave the daily list but still count for reconciliation and balances. */
+  archivedAt?: string
+  archivedBy?: string
   totalItems: number
   totalAmount: number
   matchedCount: number

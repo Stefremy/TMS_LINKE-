@@ -17,13 +17,26 @@ export type ShipmentDetails = {
   dimensionsCm: { length: number; width: number; height: number } | null
   parcelWeightsKg: number[]
   codValue: number | null
-  specialFeesDescription: string | null
+  specialFees: { name: string; amount: number | null }[]
   specialFeesAmount: number | null
   weightAdjustedAt: string | null
   priceAdjustedAt: string | null
 }
 
 const num = (v: unknown) => (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) && Number.isFinite(Number(v)) ? Number(v) : null
+/** Stored as JSON `[{ name, amount }]` (older shipments: plain text). "Code (Label)" names show the label. */
+function specialFees(v: unknown): ShipmentDetails["specialFees"] {
+  if (typeof v !== "string" || !v.trim()) return []
+  let items: unknown
+  try { items = JSON.parse(v) } catch { return [{ name: v.trim().slice(0, 200), amount: null }] }
+  if (!Array.isArray(items)) return []
+  return items.flatMap(item => {
+    const raw = item && typeof item === "object" && typeof item.name === "string" ? item.name.trim() : ""
+    if (!raw) return []
+    const name = /^[A-Za-z_]+ \((.+)\)$/.exec(raw)?.[1] ?? raw
+    return [{ name: name.slice(0, 200), amount: num(item.amount) }]
+  })
+}
 const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim().slice(0, 500) : null
 
 export async function getShipmentDetailsAction(shipmentId: string): Promise<ShipmentDetails | null> {
@@ -57,7 +70,7 @@ export async function getShipmentDetailsAction(shipmentId: string): Promise<Ship
     dimensionsCm: length && width && height ? { length, width, height } : null,
     parcelWeightsKg: Array.isArray(d.parcel_weights_kg) ? d.parcel_weights_kg.map(num).filter((w): w is number => w !== null && w > 0) : [],
     codValue: d.is_cod === false ? 0 : num(d.cod_value ?? d.cod_amount),
-    specialFeesDescription: str(d.special_fees_description),
+    specialFees: specialFees(d.special_fees_description),
     specialFeesAmount: num(d.special_fees_amount),
     weightAdjustedAt: str(d.weight_adjusted_at),
     priceAdjustedAt: str(d.manual_price_adjusted_at),

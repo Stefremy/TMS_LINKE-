@@ -131,7 +131,7 @@ export interface ShipmentListRow {
   delivery: { date: string; time: string }
   pickup?: ReturnType<typeof pickupDateDisplay>
   status: { label: string; raw?: string; subCode: string; color: string; dotColor?: string }
-  value: { amount: string; diff: string; diffColor: string; ref: string }
+  value: { amount: string; adjustment?: import('./price-adjustment-totals').PriceAdjustmentTotal | null }
 }
 
 export type ShipmentDrawerRecord = Omit<ShipmentRecord, "status"> & { status: string | ShipmentListRow["status"] }

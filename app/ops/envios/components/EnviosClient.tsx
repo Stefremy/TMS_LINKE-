@@ -42,6 +42,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { CountryFlag } from "@/components/shipments/CountryFlag"
 
 interface EnviosClientProps {
@@ -802,10 +803,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                 <td className="px-3 py-3 align-top">
                   <div className="flex flex-col gap-1 items-start">
                     <span className="font-semibold text-[var(--text-primary)] text-[13px]">{envio.value?.amount || "0,00€"}</span>
-                    <span className={`px-1 py-0.5 rounded text-[10px] font-bold border leading-none tracking-wide ${envio.value?.diffColor ? envio.value.diffColor.replace('bg-green-100', 'bg-[var(--status-success-soft)]').replace('text-green-700', 'text-[var(--status-success)]').replace('border-green-200', 'border-[rgba(18,138,71,0.2)]') : 'text-[var(--text-secondary)] bg-[var(--surface-muted)] border-[var(--border-subtle)]'}`}>
-                      {envio.value?.diff || "0,00€"}
-                    </span>
-                    <span className="text-[var(--text-tertiary)] text-[10px] uppercase font-bold tracking-wider">{envio.value?.ref}</span>
+                    <PriceAdjustmentChip adjustment={envio.value?.adjustment} />
                   </div>
                 </td>
 

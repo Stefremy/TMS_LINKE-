@@ -4,14 +4,13 @@ const {createLoader}=require('./helpers/load-typescript.cjs')
 const {getDistributionZoneGroups,filterDistributionZones}=createLoader({})('lib/services/geo/distribution-zones.ts')
 const groups=getDistributionZoneGroups()
 
-test('the two CTT road zones contain 25 unique countries with Finland in Zone 3',()=>{
+test('the two CTT road zones contain 21 unique countries with Finland in Zone 3; UK, Switzerland, Iceland and Norway are not served',()=>{
  const road=groups.find(g=>g.id==='ctt_road')
- assert.deepEqual(road.zones.map(z=>[z.code,z.countries.length]),[['Zona 2',17],['Zona 3',8]])
- assert.ok(road.zones[0].countries.some(c=>c.code==='GB'&&c.name==='Reino Unido'))
+ assert.deepEqual(road.zones.map(z=>[z.code,z.countries.length]),[['Zona 2',14],['Zona 3',7]])
  assert.ok(road.zones[1].countries.some(c=>c.code==='FI'&&c.name==='Finlândia'))
  const codes=road.zones.flatMap(z=>z.countries.map(c=>c.code))
- assert.equal(new Set(codes).size,25);assert.equal(codes.includes('UK'),false)
- assert.equal(codes.includes('ES'),false);assert.equal(codes.includes('US'),false)
+ assert.equal(new Set(codes).size,21)
+ for(const code of ['GB','UK','CH','IS','NO','ES','US'])assert.equal(codes.includes(code),false,code)
 })
 test('Correos exposes all eight international groups and resolves country/zone ISO collisions',()=>{
  const zones=groups.find(g=>g.id==='correos_international').zones

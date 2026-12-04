@@ -1,7 +1,6 @@
 "use client"
 import { clientCanPrintLabel, CLIENT_LABEL_LOCKED_MESSAGE } from "@/lib/shipments/label-access"
 import { toast } from "sonner"
-import { confirmAction } from "@/components/ui/confirm-dialog"
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y"
 import type { ShipmentRecord, ShipmentTimelineEvent } from "@/lib/services/shipments/types"
 import { errorMessage } from "@/lib/errors"
@@ -37,17 +36,14 @@ import Link from "next/link"
 import { useOptionalClientScope } from "./ClientScope"
 import { 
   getShipmentTrackingTimelineAction,
-  getShipmentLabelAction,
-  deleteShipmentAction,
-  createReturnShipmentAction
+  getShipmentLabelAction
 } from "@/app/actions/shipments"
-import { convertZplToPdfAction, syncCttTrackingAction, injectTrackingEventAction } from "@/app/actions/ctt"
+import { convertZplToPdfAction, syncCttTrackingAction } from "@/app/actions/ctt"
 import { printCttLabel, downloadCttLabel } from "@/lib/label-utils"
 import { ShipmentNotesSection } from "./ShipmentNotesSection"
 import { fetchOfficialShipmentLabel } from "@/lib/official-shipment-label"
 import { getShipmentCarrierLogo } from "@/lib/carrier-logos"
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
-import { CTT_TRACKING_EVENTS, CTT_NON_DELIVERY_REASONS, CTT_SITUATIONS } from "@/lib/services/ctt/ctt-types"
 import { CarrierMeasurementsPanel } from '@/components/shipments/CarrierMeasurementsPanel'
 import { CodIcon } from "@/components/shipments/CodIcon"
 import { getShipmentDetailsAction, type ShipmentDetails } from "@/app/actions/shipment-details"
@@ -72,16 +68,9 @@ export function ClientShipmentDetailModal({
   // ALL hooks must be called unconditionally before any early return (Rules of Hooks)
   const [currentShipment, setCurrentShipment] = React.useState(shipment)
   const [activeTab, setActiveTab] = React.useState<"dados" | "tracking">("tracking")
-  const [isRegenerating, setIsRegenerating] = React.useState(false)
   const [isSyncing, setIsSyncing] = React.useState(false)
-  const [isDeleting, setIsDeleting] = React.useState(false)
-  const [isCreatingReturn, setIsCreatingReturn] = React.useState(false)
   const [timelineEvents, setTimelineEvents] = React.useState<ShipmentTimelineEvent[]>([])
   const [loadingTimeline, setLoadingTimeline] = React.useState(true)
-  const [isInjectingEvent, setIsInjectingEvent] = React.useState(false)
-  const [selectedEvent, setSelectedEvent] = React.useState("EMH")
-  const [selectedReason, setSelectedReason] = React.useState("11")
-  const [selectedSituation, setSelectedSituation] = React.useState("D")
 
   const internalRef =
     (currentShipment?.reference?.startsWith("LTK") || currentShipment?.reference?.startsWith("LKT") ? currentShipment.reference : null) ||
@@ -232,31 +221,6 @@ setTimelineEvents(data || [])
     }
   }
 
-  const handleInjectEvent = async () => {
-    setIsInjectingEvent(true)
-    try {
-      const res = await injectTrackingEventAction(currentShipment.id, tracking, selectedEvent, selectedReason, selectedSituation)
-      if (res.success) {
-        toast.success(`Evento ${selectedEvent} injetado com sucesso.`)
-        // Re-sincroniza
-        setLoadingTimeline(true)
-        await loadTimeline(currentShipment.id, tracking)
-        // Obtém estado atualizado
-        const newStatus = CTT_TRACKING_EVENTS[selectedEvent]?.tms_status || currentShipment.status
-        const updated = { ...currentShipment, status: newStatus }
-        setCurrentShipment(updated)
-        if (onUpdateShipment) onUpdateShipment(updated)
-      } else {
-        toast.error("Erro ao injetar evento: " + res.error)
-      }
-    } catch (e) {
-      toast.error("Erro ao injetar evento: " + errorMessage(e))
-    } finally {
-      setIsInjectingEvent(false)
-    }
-  }
-
-
   const handleCopyTrackingLink = () => {
     if (typeof window === "undefined") return
     const url = externalTrackingUrl || `${window.location.origin}/tracking?trk=${encodeURIComponent(tracking)}`
@@ -272,62 +236,6 @@ setTimelineEvents(data || [])
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank")
   }
 
-  const handleCreateReturn = async () => {
-    if (["anulado", "cancelado"].includes(currentShipment?.status || "")) { toast.error("Envio anulado: não é possível criar devolução."); return }
-    if (!currentShipment?.id) return
-    const confirmed = await confirmAction({
-      title: `Criar guia de devolução para ${tracking}?`,
-      description: "O remetente e o destinatário são trocados automaticamente.",
-      confirmLabel: "Criar devolução",
-    })
-    if (!confirmed) return
-
-    setIsCreatingReturn(true)
-    try {
-      const res = await createReturnShipmentAction(currentShipment.id)
-      if (res.success) {
-        toast.success(`Guia de devolução criada. Novo tracking: ${res.newTrackingNumber}`)
-        const updated = { ...currentShipment, status: "devolvido" }
-        setCurrentShipment(updated)
-        if (onUpdateShipment) onUpdateShipment(updated)
-        onClose()
-      } else {
-        toast.error("Erro ao criar devolução: " + (res.error || "Erro desconhecido"))
-      }
-    } catch (e) {
-      toast.error("Erro ao criar devolução: " + errorMessage(e))
-    } finally {
-      setIsCreatingReturn(false)
-    }
-  }
-
-  const handleDelete = async () => {
-    if (!currentShipment?.id) return
-    const confirmed = await confirmAction({
-      title: `Anular o envio ${tracking}?`,
-      description: "O envio passa a Anulado e deixa de poder imprimir etiquetas. Continua visível no histórico.",
-      confirmLabel: "Anular envio",
-      tone: "danger",
-    })
-    if (!confirmed) return
-
-    setIsDeleting(true)
-    try {
-      const res = await deleteShipmentAction(currentShipment.id)
-      if (res.success) {
-        toast.success(`Envio ${tracking} anulado.`)
-        onClose()
-        window.location.reload()
-      } else {
-        toast.error("Erro ao eliminar envio: " + (res.error || "Erro desconhecido"))
-      }
-    } catch (e) {
-      toast.error("Erro ao eliminar envio: " + errorMessage(e))
-    } finally {
-      setIsDeleting(false)
-    }
-  }
-
   // Extract fields with fallbacks
   const recipientName = currentShipment.recipient_name || ""
   const recipientAddress = currentShipment.recipient_address || ""
@@ -335,8 +243,6 @@ setTimelineEvents(data || [])
     ? `${currentShipment.recipient_zip4}-${currentShipment.recipient_zip3}`
     : currentShipment.recipient_zip4 || currentShipment.recipient_zip3 || ""
   const recipientCity = currentShipment.recipient_city || ""
-  const recipientPhone = currentShipment.recipient_phone || "Não especificado"
-  const recipientEmail = currentShipment.recipient_email || "Não especificado"
   const volumes = currentShipment.volumes_count || currentShipment.volumes || 1
   const serviceType = currentShipment.service_type || "CTT Expresso 24H"
 
@@ -351,14 +257,13 @@ setTimelineEvents(data || [])
   const sectionLabel = "text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider block"
   const statCard = "p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xs flex flex-col gap-1.5 min-w-0"
   const kg = (v: number | null | undefined) => v ? `${v.toLocaleString("pt-PT", { maximumFractionDigits: 3 })} kg` : "—"
-  const detailRow = (label: string, value: string, valueClass = "text-[var(--text-primary)]") => (
-    <div key={label} className="flex items-start justify-between gap-4 py-2 first:pt-0 last:pb-0 text-[11px]">
+  const detailRow = (label: string, value: string, valueClass = "text-[var(--text-primary)]", key = label) => (
+    <div key={key} className="flex items-start justify-between gap-4 py-2 first:pt-0 last:pb-0 text-[11px]">
       <span className="text-[var(--text-secondary)] shrink-0">{label}</span>
       <span className={`font-semibold text-right break-words ${valueClass}`}>{value}</span>
     </div>
   )
 
-  const hasLabel = Boolean(currentShipment.has_label || currentShipment.ctt_label_base64)
 
   // Stepper calculations
   const steps = isCorreos
@@ -845,7 +750,9 @@ setTimelineEvents(data || [])
                 <span className={sectionLabel}>Serviços adicionais</span>
                 <div className="bg-[var(--surface-bg)] p-3.5 rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
                   {detailRow("Cobrança (COD)", isCOD ? codAmount : "Não", isCOD ? "text-[var(--accent)]" : undefined)}
-                  {details?.specialFeesDescription && detailRow("Serviços especiais", details.specialFeesDescription)}
+                  {details?.specialFees.map((fee, i) => detailRow(i === 0 ? "Serviços especiais" : "",
+                    fee.amount !== null ? `${fee.name} · ${fee.amount.toLocaleString("pt-PT", { style: "currency", currency: "EUR" })}` : fee.name,
+                    undefined, `fee-${i}`))}
                   {details?.isReturn && detailRow("Tipo", "Guia de devolução")}
                   {details?.weightAdjustedAt && detailRow("Ajuste de peso", `Ajustado ao peso medido pela transportadora a ${new Date(details.weightAdjustedAt).toLocaleDateString("pt-PT")}`)}
                   {details?.priceAdjustedAt && detailRow("Ajuste de preço", `Preço revisto pela Linke a ${new Date(details.priceAdjustedAt).toLocaleDateString("pt-PT")}`)}

@@ -9,6 +9,7 @@ import { getClientesAction } from "@/app/actions/clientes"
 import { EnviosClient } from "./components/EnviosClient"
 import { loadOnlineOrderLinks, onlineOrderBadges } from "@/lib/ecommerce/online-order-links"
 import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
+import { loadPriceAdjustmentTotals } from "@/lib/services/shipments/price-adjustment-totals"
 
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { pickupDateDisplay } from "@/lib/services/shipments/shipment-pickup-dates"
@@ -51,11 +52,13 @@ export default async function EnviosPage(props: { searchParams?: Promise<Record<
   const recolhas = recolhasResult.data || []
 
   // Shipments created from imported web-store orders get a marker in the list; COD ones show their amount.
-  const [onlineOrders] = await Promise.all([
+  const [onlineOrders, , adjustments] = await Promise.all([
     loadOnlineOrderLinks(supabase, ctx.tenant_id, {
       shipmentKeys: paginatedResult.data.flatMap((s) => [s.id, s.tracking_number, s.carrier_tracking_number].filter(Boolean) as string[]),
     }).then(onlineOrderBadges).catch(() => ({} as ReturnType<typeof onlineOrderBadges>)),
     attachCodFromSnapshots(supabase, ctx.tenant_id, paginatedResult.data).catch(() => undefined),
+    // Price changes after creation (CTT weight, manual edits); a read failure only hides the marker.
+    loadPriceAdjustmentTotals(supabase, ctx.tenant_id, paginatedResult.data.map((s) => s.id)).catch(() => new Map()),
   ])
 
   // Map to the shape expected by EnviosClient (formerly mock data)
@@ -141,10 +144,8 @@ export default async function EnviosPage(props: { searchParams?: Promise<Record<
       dotColor: statusCfg.dotColor
     },
     value: { 
-      amount: s.ops_substatus === "aguarda_emissao_parceiro" ? "Aguarda guia" : s.sell_price ? `${s.sell_price}€` : "0.00€", 
-      diff: "0.00€", 
-      diffColor: "text-[var(--text-secondary)] border-[var(--border-subtle)] bg-[var(--surface-muted)]", 
-      ref: "REF" 
+      amount: s.ops_substatus === "aguarda_emissao_parceiro" ? "Aguarda guia" : Number(s.sell_price || 0).toLocaleString("pt-PT", { style: "currency", currency: "EUR" }),
+      adjustment: adjustments.get(s.id) ?? null,
     }
   }
 })
@@ -192,10 +193,7 @@ const mappedRecolhas = recolhas.map((r) => ({
     color: "bg-[var(--status-warning-soft)] text-[var(--status-warning)]" 
   },
   value: { 
-    amount: "0,00€", 
-    diff: "0,00€", 
-    diffColor: "text-[var(--text-secondary)] border-[var(--border-subtle)] bg-[var(--surface-muted)]", 
-    ref: "REC" 
+    amount: "0,00 €",
   }
 }))
 

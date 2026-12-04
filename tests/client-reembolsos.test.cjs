@@ -104,7 +104,7 @@ test('the collections screen defaults to the current month, contains no recipien
  const jsx=(type,props)=>({type,props:props||{}})
  const flat=n=>Array.isArray(n)?n.flatMap(flat):n&&typeof n==='object'?[n,...flat(n.props.children)]:[]
  const text=n=>Array.isArray(n)?n.map(text).join(''):n&&typeof n==='object'?text(n.props.children):String(n??'')
- const overview={clientId:A,rows:model.buildClientCodRows([shipment('a'),shipment('b'),shipment('pending-secret',10,'em_transito')],[settlement('a',{paid:true,paidAt:'2026-10-30'})]),updatedAt:'2026-10-30'}
+ const overview={clientId:A,rows:model.buildClientCodRows([shipment('a'),shipment('b'),shipment('in-transit',10,'em_transito'),shipment('cancelled',10,'cancelado')],[settlement('a',{paid:true,paidAt:'2026-10-30'})]),updatedAt:'2026-10-30'}
  overview.payout=model.clientCodReceivable(overview,null)
  function harness(props){let cursor=0;const slots=[];const React={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v}]},useMemo:fn=>fn(),useRef:initial=>({current:initial})}
  const load=createLoader({react:React,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({refresh(){}})},'next/link':{default:'link'},'lucide-react':new Proxy({},{get:(_,p)=>p}),'./ClientScope':{useClientScope:()=>({basePath:'/app/own-store',client:{id:A}})},'@/app/actions/client-reembolsos':{},'@/lib/billing/recurring-periods':{lisbonDate:()=> '2026-10-30'}})
@@ -114,7 +114,16 @@ test('the collections screen defaults to the current month, contains no recipien
  const dates=flat(render()).filter(n=>n.type==='input'&&n.props.type==='date')
  assert.deepEqual(dates.map(n=>n.props.value),['2026-10-01','2026-10-31'])
  assert.match(text(render()),/TRK-a/);assert.match(text(render()),/Pagamentos à cobrança/)
- assert.doesNotMatch(text(render()),/Ágata|Destinatário|TRK-pending-secret/)
+ assert.doesNotMatch(text(render()),/Ágata|Destinatário/)
+ // Like the Ops per-client collections: every valid COD shipment, whatever its status; cancelled ones never count.
+ assert.match(text(render()),/TRK-in-transit/);assert.match(text(render()),/Em Trânsito/)
+ assert.doesNotMatch(text(render()),/TRK-cancelled/);assert.match(text(render()),/Envios à cobrança3/)
+ // Each shipment shows its stage in the Ops order: paid, delivered awaiting CTT, still travelling.
+ const row=id=>text(flat(render()).find(n=>n.type==='tr'&&text(n).includes(`TRK-${id}`)))
+ assert.match(row('a'),/Pago/);assert.match(row('b'),/Por receber/);assert.match(row('in-transit'),/A aguardar entrega/)
+ flat(render()).find(n=>n.type==='button'&&n.props['aria-pressed']===false&&text(n).startsWith('Por receber')).props.onClick()
+ assert.deepEqual([...text(flat(render()).find(n=>n.type==='tbody')).matchAll(/TRK-[a-z-]+/g)].map(m=>m[0]),['TRK-b'])
+ flat(render()).find(n=>n.type==='button'&&text(n).startsWith('Envios à cobrança')).props.onClick()
  assert.equal(flat(render()).some(n=>n.type==='select'&&n.props['aria-label']==='Filtrar cobranças'),false)
  dates[1].props.onChange({target:{value:'2026-10-29'}})
  assert.doesNotMatch(text(flat(render()).find(n=>n.type==='tbody')),/TRK-a|TRK-b/)
@@ -154,4 +163,12 @@ test('two legitimate stores in the same tenant receive strictly disjoint results
  assert.equal(a.rows[0].requestedCents,1000);assert.equal(b.rows[0].requestedCents,50000)
  assert.doesNotMatch(JSON.stringify(a),/recipient|PRIVATE|50000|TRK-other/)
  assert.doesNotMatch(JSON.stringify(b),/TRK-one/)
+})
+
+test('each COD shipment has exactly one stage, with the same precedence as the Ops reembolsos tabs',()=>{
+ const rows=model.buildClientCodRows([shipment('transit',10,'em_transito'),shipment('delivered'),shipment('avail'),shipment('asked'),shipment('paid'),shipment('diff')],
+  [settlement('avail'),settlement('asked'),settlement('paid',{paid:true}),settlement('diff',{amountCents:900})])
+ const stage=id=>model.codStage(rows.find(r=>r.id===id),new Set(['asked','paid']),new Set(['avail']))
+ assert.deepEqual(['transit','delivered','avail','asked','paid','diff'].map(stage),['awaiting','receiving','available','requested','paid','review'])
+ assert.deepEqual(model.COD_STAGES.map(s=>s.id),['awaiting','receiving','available','requested','paid','review'])
 })
