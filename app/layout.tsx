@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
 import { ThemeProvider } from '@/components/theme/ThemeProvider'
+import { SpeedInsights } from '@vercel/speed-insights/next'
 import './globals.css'
 
 export const viewport: Viewport = {
@@ -43,7 +44,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt" data-tms-theme="linke" className={`${GeistSans.variable} ${GeistMono.variable}`}>
-      <body className="font-sans"><ThemeProvider>{children}</ThemeProvider></body>
+      <body className="font-sans">
+        <ThemeProvider>{children}</ThemeProvider>
+        <SpeedInsights />
+      </body>
     </html>
   )
 }
