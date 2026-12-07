@@ -94,3 +94,8 @@ test('postal codes: full or only the start, with or without the hyphen', () => {
   assert.ok(hit(row, { originPostal: '1000', destinationPostal: '4800' }))
   assert.ok(old({ recipient_zip: '4800-123' }, { destinationPostal: '4800' })); assert.equal(old({}, { originPostal: '1000' }), false)
 })
+
+test('old-platform statuses in Portuguese fall under the option the client picks', () => {
+  for (const [status, option] of [['Aceite', 'pendente'], ['Aguarda Realização', 'pendente'], ['Em transporte', 'em_transito'], ['Entrada em Rede', 'em_transito'], ['Entrada Armazém', 'em_transito'], ['Armazem Destino', 'em_transito'], ['Incidência', 'incidencia']])
+    assert.equal(old({ status }, { status: option }), true, status)
+})

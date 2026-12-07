@@ -2,7 +2,6 @@ import * as React from "react"
 import Link from "next/link"
 import { LogOut, HelpCircle } from "lucide-react"
 
-import { Suspense } from "react"
 import { ClientImpersonationBanner, ClientProfileSidebar } from "./ClientImpersonationBanner"
 import { ClientBreadcrumb, ClientSidebarNav, ClientTopHeaderAction } from "./ClientSidebarNav"
 import { Toaster } from "@/components/ui/toaster"
@@ -26,19 +25,16 @@ export function ClientPortalShell({ children, store, isSuspended = false, access
   accessStatus?: "active" | "suspended" | "blocked"
 }) {
   const { client, isEmployee, basePath } = store
+  // No Suspense around the menus: each would hydrate on its own, and one hydrating after a click sees the new address over the old HTML.
   return (
     <ClientScopeProvider key={client.id} value={{ client, isEmployee, basePath, isSuspended, accessStatus }}>
     <ClientMessagesProvider>
     <div className="tms-shell bg-[var(--canvas-bg)] flex flex-col text-[var(--text-primary)]">
       {/* Top Admin Impersonation Bar */}
-      <Suspense fallback={null}>
-        <ClientImpersonationBanner />
-      </Suspense>
+      <ClientImpersonationBanner />
 
       {/* Mobile Topbar, Drawer & Bottom Navigation */}
-      <Suspense fallback={null}>
-        <ClientMobileNav />
-      </Suspense>
+      <ClientMobileNav />
 
       <div className="tms-workspace flex-1 flex flex-col min-w-0">
         {/* Desktop Sidebar with Ops Route & Hub SVG Pattern */}
@@ -53,14 +49,10 @@ export function ClientPortalShell({ children, store, isSuspended = false, access
           </div>
 
           {/* Profile Selector */}
-          <Suspense fallback={null}>
-            <ClientProfileSidebar />
-          </Suspense>
+          <ClientProfileSidebar />
         
           {/* Client Navigation */}
-          <Suspense fallback={null}>
-            <ClientSidebarNav />
-          </Suspense>
+          <ClientSidebarNav />
         
           {/* Footer actions */}
           <div className="p-3 space-y-3 mt-auto">
@@ -85,13 +77,9 @@ export function ClientPortalShell({ children, store, isSuspended = false, access
         <div className="flex-1 flex flex-col min-w-0">
           {/* Desktop Topbar / Header */}
           <header className="tms-desktop-only h-12 items-center justify-between px-5 sm:px-6 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)]">
-            <Suspense fallback={null}>
-              <ClientBreadcrumb />
-            </Suspense>
+            <ClientBreadcrumb />
             
-            <Suspense fallback={null}>
-              <ClientTopHeaderAction />
-            </Suspense>
+            <ClientTopHeaderAction />
           </header>
 
           <ClientAnnouncements />

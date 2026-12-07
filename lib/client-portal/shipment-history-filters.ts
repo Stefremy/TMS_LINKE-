@@ -18,6 +18,7 @@ const STATUS_GROUP: Record<string, string> = {
   aguarda_entrada: "pendente", rascunho: "pendente", entrada_rede: "em_transito", recolhido: "em_transito", em_transito_hub: "em_transito",
   entregue_pudo: "entregue", entregue_em_pudo: "entregue", com_incidencia: "incidencia", cancelado: "anulado",
   delivered: "entregue", returned: "devolvido", picked_up: "em_transito", in_distribution: "em_distribuicao",
+  aceite: "pendente", aguarda_realizacao: "pendente", em_transporte: "em_transito", entrada_em_rede: "em_transito", entrada_armazem: "em_transito", armazem_destino: "em_transito",
 }
 
 /** What the filters compare, the same for current and old-platform shipments. extras null: not known.
