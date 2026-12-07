@@ -21,6 +21,8 @@ export function FormField({ name, label, type = "text", hint, placeholder, onVal
     <label htmlFor={id} className={`block font-medium text-zinc-700 ${compact ? "text-xs" : "text-sm"}`}>{label}</label>
     <input {...field} id={id} type={type} step={step} min={min} max={max} disabled={disabled} placeholder={placeholder} autoComplete={autoComplete}
       aria-invalid={!!error} aria-describedby={error || hint ? `${id}-help` : undefined} className={compact ? `${inputClass.replace("py-2.5", "py-2")} min-h-11 sm:min-h-10` : inputClass}
+      // Browsers change a focused number with the mouse wheel; leaving the field lets the page scroll instead.
+      onWheel={type === "number" ? event => event.currentTarget.blur() : undefined}
       onChange={event => { const value = onValueChange?.(event.target.value); if (typeof value === "string") event.target.value = value; void field.onChange(event) }} />
     {(error || hint) && <p id={`${id}-help`} role={error ? "alert" : undefined} className={`text-xs leading-relaxed ${error ? "text-red-700" : "text-zinc-500"}`}>{message || hint}</p>}
   </div>
