@@ -72,6 +72,19 @@ test('a COD switched off, or a snapshot of another client, never shows an amount
   assert.equal(rows[2].cod_enabled, true, 'marked COD without amount stays marked')
 })
 
+test('lists get the observações of the latest snapshot, never those of another client', async () => {
+  const db = fakeDb({ audit_log: [
+    snapshot('s1', { client_id: 'C1', observations: 'Antiga' }, '2026-12-01T10:00:00Z'),
+    snapshot('s1', { client_id: 'C1', observations: 'Ligar antes', client_reference: 'ENC-1', recipient_country: 'ES' }, '2026-12-02T10:00:00Z'),
+    snapshot('s2', { client_id: 'C1' }),
+    snapshot('foreign', { client_id: 'OTHER', observations: 'Privado' }),
+  ] })
+  const rows = ['s1', 's2', 'foreign'].map(id => ({ id, client_id: 'C1' }))
+  await attachCodFromSnapshots(db, 'T1', rows)
+  assert.deepEqual(rows.map(row => row.observations ?? null), ['Ligar antes', null, null])
+  assert.deepEqual([rows[0].client_reference, rows[0].recipient_country], ['ENC-1', 'ES'])
+})
+
 test('snapshots of other tenants are ignored', async () => {
   const db = fakeDb({ audit_log: [{ ...snapshot('s1', { client_id: 'C1', cod_value: 40 }), tenant_id: 'T2' }] })
   const rows = [{ id: 's1', client_id: 'C1' }]

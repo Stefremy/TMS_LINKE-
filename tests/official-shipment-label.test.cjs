@@ -82,7 +82,7 @@ function menuHarness(t, dashboard, label, account = {}) {
       printCttLabel: (...args) => { calls.prints.push(args); return true },
     },
     '@/lib/hooks/useTrackingPolling': { useTrackingPolling() {} },
-    '@/components/shipments/ShipmentParcelWeight': { ShipmentParcelWeight: 'span' },
+    '@/components/shipments/ShipmentParcelWeight': { ShipmentParcelWeight: 'span' }, '@/components/ui/popover': { Popover: 'div', PopoverTrigger: 'button', PopoverContent: 'div' }, '@/components/shipments/ObservationsIcon': { ObservationsIcon: () => null },
     '@/components/ui/badge': { Badge: 'span' },
     '@/app/ops/entidades/clientes/types': { DEFAULT_CTT_SERVICES_PRICING: [] },
     '@/app/app/components/ClientShipmentDetailModal': { ClientShipmentDetailModal: 'dialog' }, '@/app/ops/envios/components/ShipmentLateralDrawer': { ShipmentLateralDrawer: 'aside' }, '@/components/shipments/ShipmentPriceHover': { ShipmentPriceHover: ({ children }) => children },

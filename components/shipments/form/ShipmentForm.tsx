@@ -201,7 +201,7 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
     setFeedback(previous => ({ ...previous, labelBusy: true, labelError: "" }))
     try {
       const fetched = !feedback.label && !created.labelBase64 && Boolean(created.id)
-      let label = feedback.label || created.labelBase64 || (created.id ? await getShipmentLabelAction(created.id) : null)
+      let label = feedback.label || created.labelBase64 || (created.id ? await getShipmentLabelAction(created.id, role === "client") : null)
       if (!label) throw new Error("A etiqueta oficial ainda não está disponível. Pode tentar obtê-la novamente ou consultar o histórico. Não volte a emitir o envio.")
       if (label.trimStart().startsWith("^XA")) {
         const converted = await convertZplToPdfAction(label)
@@ -212,7 +212,7 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
       const completed = print ? await printCttLabel(label, printTab, { fallbackDownload: false }) : await downloadCttLabel(label, `${created.guia}_Etiqueta.pdf`)
       if (completed === false) throw new Error(print ? "O browser bloqueou o separador de impressão. Clique em Imprimir para abrir a etiqueta." : "Não foi possível abrir a etiqueta. Tente descarregar novamente.")
       // A label fetched from the server is recorded there; one that came with the creation response is recorded here.
-      if (!fetched && created.id) void markShipmentLabelPrintedAction(created.id).catch(() => undefined)
+      if (!fetched && created.id) void markShipmentLabelPrintedAction(created.id, role === "client").catch(() => undefined)
     } catch (error) { printTab?.close(); setFeedback(previous => ({ ...previous, labelError: error instanceof Error ? error.message : "Não foi possível abrir a etiqueta." })) }
     finally { setFeedback(previous => ({ ...previous, labelBusy: false })) }
   }

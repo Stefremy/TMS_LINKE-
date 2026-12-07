@@ -9,7 +9,7 @@ import { getClientServiceName } from '@/lib/services/client-service-label'
 
 import * as React from "react"
 import Link from "next/link"
-import { Search, Package, PlusCircle, Building2, Filter, MoreVertical, Printer, Download, MapPin as MapPinIcon, Undo2, Trash2, ChevronLeft, ChevronRight, LifeBuoy } from "lucide-react"
+import { Package, PlusCircle, Building2, MoreVertical, Printer, Download, MapPin as MapPinIcon, Undo2, Trash2, ChevronLeft, ChevronRight, LifeBuoy } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { getClientPortalStatsAction, getShipmentLabelAction, createReturnShipmentAction, deleteShipmentAction } from "@/app/actions/shipments"
 import { convertZplToPdfAction } from "@/app/actions/ctt"
@@ -22,6 +22,8 @@ import { getShipmentCarrierLogo } from "@/lib/carrier-logos"
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { useClientScope } from "./ClientScope"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
+import { ObservationsIcon } from "@/components/shipments/ObservationsIcon"
+import { DeliveryDate, IssueDate } from "@/components/shipments/ShipmentDates"
 import { CodIcon } from "@/components/shipments/CodIcon"
 import { LabelPrintIcon, withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
@@ -36,14 +38,16 @@ import { useBulkLabels } from "@/components/shipments/useBulkLabels"
 import { matchesCttCertificateFilter } from "@/lib/services/ctt/certificate-status"
 import { PageSizeSelect } from "./PageSizeSelect"
 import { getLegacyShipmentsAction } from "@/app/actions/legacy-shipments"
-import { isLegacy, legacySearchText, legacyStatusFilter, LegacyCard, LegacyTableRow, type LegacyRow } from "./ClientLegacyShipments"
+import { isLegacy, LegacyCard, LegacyTableRow, type LegacyRow } from "./ClientLegacyShipments"
+import { ShipmentHistoryFilters } from "./ShipmentHistoryFilters"
+import { clientExtraServices, EMPTY_HISTORY_FILTERS, foreignCountries, hasHistoryFilters, legacyEntry, matchesHistoryFilters, recipientPlace, recipientStreet, shipmentEntry } from "@/lib/client-portal/shipment-history-filters"
 
 export function ClientShipmentsHistory() {
   const { client: currentClient, basePath } = useClientScope()
   const [shipments, setShipments] = React.useState<ShipmentRecord[]>([])
   const [legacyRows, setLegacyRows] = React.useState<LegacyRow[]>([])
-  const [searchTerm, setSearchTerm] = React.useState("")
-  const [statusFilter, setStatusFilter] = React.useState("todos")
+  const [filters, setFilters] = React.useState(EMPTY_HISTORY_FILTERS)
+  const [olderHidden, setOlderHidden] = React.useState(false)
   const [loading, setLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState(false)
   const [generatingManifest, setGeneratingManifest] = React.useState(false)
@@ -74,7 +78,7 @@ export function ClientShipmentsHistory() {
   }
 
   const fetchLabelForShipment = async (item: ShipmentRecord, fallbackRef?: string): Promise<string | null> => {
-    const rawLabel = await fetchOfficialShipmentLabel(item, getShipmentLabelAction, [fallbackRef])
+    const rawLabel = await fetchOfficialShipmentLabel(item, id => getShipmentLabelAction(id, true), [fallbackRef])
     return resolveLabel(rawLabel)
   }
 
@@ -120,6 +124,7 @@ export function ClientShipmentsHistory() {
       
       const list = res?.allShipments || res?.recentShipments || []
       setShipments(list)
+      setOlderHidden((res?.totalCount || 0) > list.length)
       
       if (!res) setLoadError(true)
       setLoading(false)
@@ -139,38 +144,26 @@ export function ClientShipmentsHistory() {
     if (fresh && !signal.aborted) setShipments(fresh.allShipments || fresh.recentShipments || [])
   })
 
-  const filteredShipments = React.useMemo(() => {
-    return shipments.filter((item) => {
-      const q = searchTerm.toLowerCase().trim()
-      const ref = (item.tracking_number || item.id || "").toLowerCase()
-      const internalRef = (item.reference || "").toLowerCase()
-      const cttRef = (item.carrier_tracking_number || item.ctt_object_id || "").toLowerCase()
-      const rec = (item.recipient_name || "").toLowerCase()
-      const addr = (item.recipient_address || "").toLowerCase()
-
-      const matchesSearch = !q || ref.includes(q) || internalRef.includes(q) || cttRef.includes(q) || rec.includes(q) || addr.includes(q)
-      const matchesStatus = statusFilter === "todos" || item.status === statusFilter
-
-      return matchesSearch && matchesStatus && matchesCttCertificateFilter(item, certificateSelection.filter)
-    })
-  }, [shipments, searchTerm, statusFilter, certificateSelection.filter])
-
+  const extraServices = React.useMemo(() => clientExtraServices(currentClient), [currentClient])
   // Old-platform rows join the list by date; they never take part in CTT certificate filters.
-  const filteredRows = React.useMemo(() => {
-    const q = searchTerm.toLowerCase().trim()
-    const legacy = certificateSelection.filter && certificateSelection.filter !== "all" ? [] : legacyRows.filter(r =>
-      (!q || legacySearchText(r).includes(q)) && (statusFilter === "todos" || legacyStatusFilter(r) === statusFilter))
+  const allRows = React.useMemo(() => {
     const time = (row: ShipmentRecord | LegacyRow) => Date.parse((isLegacy(row) ? row.shipped_at : row.created_at) || "") || 0
-    return [...filteredShipments, ...legacy].sort((a, b) => time(b) - time(a))
-  }, [filteredShipments, legacyRows, searchTerm, statusFilter, certificateSelection.filter])
+    return [...shipments, ...legacyRows].sort((a, b) => time(b) - time(a)).map(row => ({ row, entry: isLegacy(row) ? legacyEntry(row) : shipmentEntry(row, extraServices.keyOf) }))
+  }, [shipments, legacyRows, extraServices])
+  const services = React.useMemo(() => [...new Set(allRows.map(({ entry }) => entry.service).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt")), [allRows])
+  const countries = React.useMemo(() => foreignCountries(allRows.map(({ entry }) => entry)), [allRows])
+  const filteredRows = React.useMemo(() => allRows.filter(({ row, entry }) => matchesHistoryFilters(entry, filters) &&
+    (isLegacy(row) ? !certificateSelection.filter || certificateSelection.filter === "all" : matchesCttCertificateFilter(row, certificateSelection.filter)))
+    .map(({ row }) => row), [allRows, filters, certificateSelection.filter])
+  const hasFilters = hasHistoryFilters(filters)
 
   const [pageSize, setPageSize] = React.useState(15)
   const [currentPage, setCurrentPage] = React.useState(1)
 
   // Reiniciar página quando os filtros ou pesquisa mudam
   const [observedInputs1, setObservedInputs1] = React.useState<readonly unknown[] | null>(null)
-  if (observedInputs1 === null || !Object.is(observedInputs1[0], searchTerm) || !Object.is(observedInputs1[1], statusFilter) || !Object.is(observedInputs1[2], certificateSelection.filter)) {
-    setObservedInputs1([searchTerm, statusFilter, certificateSelection.filter])
+  if (observedInputs1 === null || !Object.is(observedInputs1[0], filters) || !Object.is(observedInputs1[1], certificateSelection.filter)) {
+    setObservedInputs1([filters, certificateSelection.filter])
 
     setCurrentPage(1)
   
@@ -250,7 +243,7 @@ export function ClientShipmentsHistory() {
   )
 
   return (
-    <div className="flex flex-col gap-6 max-w-6xl mx-auto font-sans relative">
+    <div className="flex flex-col gap-6 max-w-7xl mx-auto font-sans relative">
       
       {/* Detalhes do Envio Modal */}
       <ClientSupportRequestDialog key={supportShipment?.id ?? "none"} open={!!supportShipment} onOpenChange={open => { if (!open) setSupportShipment(null) }} prefill={supportShipment ? shipmentSupportPrefill(supportShipment) : undefined} />
@@ -341,42 +334,15 @@ export function ClientShipmentsHistory() {
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <div className="bg-[var(--surface-bg)] rounded-2xl p-4 border border-[var(--border-strong)] shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <div className="relative w-full">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
-            <input 
-              type="text" 
-              placeholder="Pesquisar por envio, guia, destinatário ou cidade..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-[var(--surface-muted)] border border-[var(--border-strong)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-[var(--text-tertiary)]" />
-          <span className="text-xs font-semibold text-[var(--text-tertiary)]">Estado:</span>
-          <select 
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 bg-[var(--surface-muted)] border border-[var(--border-strong)] rounded-xl text-xs font-bold text-[var(--text-secondary)] focus:outline-none"
-          >
-            <option value="todos">Todos os Estados</option>
-            <option value="entregue">Entregues</option>
-            <option value="em transito">Em Trânsito</option>
-            <option value="pendente">Pendentes</option>
-            <option value="cancelado">Anulados</option>
-          </select>
-        </div>
-      </div>
+      <ShipmentHistoryFilters filters={filters} onChange={setFilters} services={services} extras={extraServices.options} countries={countries} count={filteredRows.length} />
+      {olderHidden && <p className="text-xs text-[var(--text-tertiary)]">A lista e os filtros abrangem os {shipments.length} envios mais recentes.</p>}
 
       {/* Shipments List Table / Clean State */}
       <div className="bg-[var(--surface-bg)] rounded-2xl sm:rounded-3xl shadow-sm border border-[var(--border-strong)] p-3.5 sm:p-6">
         <div className="mb-4 border-b border-[var(--border-subtle)] pb-3"><CttCertificateToolbar selection={certificateSelection} page={paginatedShipments} busy={generatingManifest} onGenerate={handleGenerateManifest} labelsBusy={bulkLabels.busy} onLabels={mode => void bulkLabels.run(certificateSelection.labelIds, mode).then(markPrinted)} /></div>
-        {filteredRows.length === 0 ? (
+        {filteredRows.length === 0 && hasFilters ? (
+          <p className="py-12 px-4 text-center text-sm font-bold text-[var(--text-secondary)] bg-[var(--surface-muted)] rounded-2xl border border-dashed border-[var(--border-strong)]">Nenhum envio corresponde aos filtros</p>
+        ) : filteredRows.length === 0 ? (
           <div className="py-12 px-4 text-center bg-[var(--surface-muted)] rounded-2xl border border-dashed border-[var(--border-strong)]">
             <Package className="w-10 h-10 text-[var(--text-tertiary)] mx-auto mb-3" />
             <p className="text-sm font-bold text-[var(--text-secondary)]">Nenhum envio a apresentar</p>
@@ -426,16 +392,20 @@ export function ClientShipmentsHistory() {
                     <div className="flex items-start justify-between gap-2">
                       <CttCertificateCheckbox shipment={envio} selection={certificateSelection} busy={generatingManifest} />
                       <div className="min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => setDrawerShipment(envio)}
-                          className="font-mono font-bold text-xs text-[var(--accent)] hover:underline truncate text-left flex items-center gap-1.5"
-                        >
-                          <span className="truncate">{primaryDisplay}</span>
-                          <OnlineOrderIcon order={onlineOrderFor(envio)} />
-                          <CodIcon shipment={envio} />
-<LabelPrintIcon shipment={envio} />
-                        </button>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDrawerShipment(envio)}
+                            className="min-w-0 font-mono font-bold text-xs text-[var(--accent)] hover:underline truncate text-left flex items-center gap-1.5"
+                          >
+                            <span className="truncate">{primaryDisplay}</span>
+                            <OnlineOrderIcon order={onlineOrderFor(envio)} />
+                            <CodIcon shipment={envio} />
+                            <LabelPrintIcon shipment={envio} />
+                          </button>
+                          <ObservationsIcon observations={envio.observations} />
+                        </div>
+                        <IssueDate value={envio.created_at} />
                         {secondaryDisplay && (
                           <div className="font-mono text-xs text-[var(--text-tertiary)] truncate">
                             {isCorreos ? "CORREOS: " : "CTT: "}
@@ -473,7 +443,7 @@ export function ClientShipmentsHistory() {
                     </div>
 
                     <CttCertificateStatus shipment={envio} busy={generatingManifest} onDownload={downloadSavedCertificate} />
-                    <ShipmentParcelWeight summary={envio.parcel_summary} />
+                    <div><ShipmentParcelWeight summary={envio.parcel_summary} /><DeliveryDate value={envio.delivered_at} /></div>
 
                     {/* Bottom Row: Value & Action Buttons */}
                     <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)] text-xs">
@@ -520,14 +490,14 @@ export function ClientShipmentsHistory() {
 
             {/* ─── DESKTOP TABLE VIEW (hidden md:block) ─── */}
             <div className="tms-wide-list overflow-x-auto">
-              <table className="w-full text-left text-xs whitespace-nowrap">
+              <table className="w-full text-left text-xs whitespace-nowrap [&_:is(th,td)]:px-3">
               <thead>
                 <tr className="border-b border-[var(--border-strong)] text-[var(--text-secondary)] font-bold">
                   <th className="w-10 px-2"><span className="sr-only">Selecionar para certificado CTT</span></th>
                   <th className="pb-3">Guia</th>
                   <th className="pb-3">Destinatário</th>
-                  <th className="pb-3">Morada</th>
-                  <th className="pb-3">Serviço / Peso</th>
+                  <th className="pb-3">Serviço</th>
+                  <th className="pb-3">Volumes / Entrega</th>
                   <th className="pb-3">Estado</th>
                   <th className="pb-3 text-right">Valor</th>
                   <th className="pb-3 text-center">Ações</th>
@@ -561,17 +531,21 @@ export function ClientShipmentsHistory() {
 
                         return (
                           <div className="flex flex-col gap-0.5">
-                            <button
-                              type="button"
-                              onClick={() => setDrawerShipment(envio)}
-                              className="font-mono font-bold text-[var(--accent)] hover:text-[var(--accent-hover)] hover:underline cursor-pointer text-left transition-colors text-xs flex items-center gap-1.5"
-                              title="Clique para ver os detalhes do envio e rastreio interno"
-                            >
-                              <span>{primaryDisplay}</span>
-                              <OnlineOrderIcon order={onlineOrderFor(envio)} />
-                          <CodIcon shipment={envio} />
-<LabelPrintIcon shipment={envio} />
-                            </button>
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDrawerShipment(envio)}
+                                className="min-w-0 font-mono font-bold text-[var(--accent)] hover:text-[var(--accent-hover)] hover:underline cursor-pointer text-left transition-colors text-xs flex items-center gap-1.5"
+                                title="Clique para ver os detalhes do envio e rastreio interno"
+                              >
+                                <span>{primaryDisplay}</span>
+                                <OnlineOrderIcon order={onlineOrderFor(envio)} />
+                                <CodIcon shipment={envio} />
+                                <LabelPrintIcon shipment={envio} />
+                              </button>
+                              <ObservationsIcon observations={envio.observations} />
+                            </div>
+                            <IssueDate value={envio.created_at} />
                             {secondaryDisplay && (
                               <div className="flex items-center gap-1 font-mono text-xs font-semibold text-[var(--text-secondary)] mt-0.5" title={isCorreos ? "Expedición / Rastreio Correos Express" : "Objeto / Guia CTT Expresso"}>
                                 <span className="text-[var(--text-tertiary)] font-sans text-xs uppercase font-bold">{isCorreos ? "CORREOS:" : "CTT:"}</span>
@@ -583,8 +557,11 @@ export function ClientShipmentsHistory() {
                       })()}
                     <CttCertificateStatus shipment={envio} busy={generatingManifest} onDownload={downloadSavedCertificate} />
                       </td>
-                    <td className="py-3 font-semibold text-[var(--text-primary)]">{envio.recipient_name}</td>
-                    <td className="py-3 text-[var(--text-tertiary)] truncate max-w-[200px]">{envio.recipient_address}</td>
+                    <td className="max-w-[260px] py-3 text-[11px] text-[var(--text-tertiary)]">
+                      <div className="truncate text-xs font-semibold text-[var(--text-primary)]" title={envio.recipient_name}>{envio.recipient_name}</div>
+                      <div className="mt-0.5 truncate" title={envio.recipient_address}>{recipientStreet(envio)}</div>
+                      <div className="truncate" title={recipientPlace(envio)}>{recipientPlace(envio)}</div>
+                    </td>
                     <td className="py-3">
                       <div className="flex items-center gap-2">
                         {getShipmentCarrierLogo(envio) ? (
@@ -599,7 +576,10 @@ export function ClientShipmentsHistory() {
                         ) : null}
                         <span className="text-xs font-semibold text-[var(--text-secondary)]">{getClientServiceName(envio.service_type || "CTT Expresso")}</span>
                       </div>
-                      <div className="mt-1.5"><ShipmentParcelWeight summary={envio.parcel_summary} /></div>
+                    </td>
+                    <td className="py-3">
+                      <ShipmentParcelWeight summary={envio.parcel_summary} />
+                      <DeliveryDate value={envio.delivered_at} />
                     </td>
                     <td className="py-3">
                       {(() => {
@@ -613,8 +593,8 @@ export function ClientShipmentsHistory() {
                     </td>
                     <td className="py-3 text-right font-mono font-bold text-[var(--text-primary)]">
                       {envio.ops_substatus === "aguarda_emissao_parceiro" ? "Aguarda guia" : envio.sell_price ? <ShipmentPriceHover shipmentId={String(envio.id)} sellPrice={envio.sell_price}>{`${Number(envio.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
-                      <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone clientView className="ml-1.5 align-middle" />
                       {envio.payment_status === "paid" && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25 text-xs font-sans font-bold">Pago</span>}
+                      <PriceAdjustmentChip adjustment={envio.price_adjustment} price={envio.sell_price} hideWhenNone clientView className="mt-1 ml-auto block w-fit" />
                     </td>
                     <td className="py-3 text-center relative action-dropdown">
                       <button 

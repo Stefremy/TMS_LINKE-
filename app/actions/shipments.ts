@@ -12,6 +12,7 @@ import { calculateOversizeSurcharge } from "@/lib/pricing/oversize-surcharge"
 import { createAdminClient } from "@/lib/supabase/server"
 import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
 import { loadPriceAdjustmentTotals } from "@/lib/services/shipments/price-adjustment-totals"
+import { loadShipmentDeliveryDates } from "@/lib/services/shipments/shipment-delivery-dates"
 import { loadLabelPrints, recordLabelPrint } from "@/lib/services/shipments/label-prints"
 import { revalidatePath } from "next/cache"
 import { after as runAfterResponse } from "next/server"
@@ -54,24 +55,25 @@ export async function getShipmentsAction(options: { includeLabels?: boolean; lim
   return fetchShipments(options)
 }
 
-export async function getShipmentLabelAction(shipmentId: string): Promise<string | null> {
-  return fetchShipmentLabel(shipmentId)
+/** `fromPortal`: asked from the client area, where a staff print counts too; prints from Ops never do. */
+export async function getShipmentLabelAction(shipmentId: string, fromPortal = false): Promise<string | null> {
+  return fetchShipmentLabel(shipmentId, fromPortal === true)
 }
 
-/** Many labels in one PDF for bulk printing. Each label goes through the same access rules as a single one. */
 /** The label came with the creation response (no second fetch): record that it was printed or downloaded. */
-export async function markShipmentLabelPrintedAction(shipmentId: string) {
+export async function markShipmentLabelPrintedAction(shipmentId: string, fromPortal = false) {
   const ctx = await requireUser()
   if (!isValidUuid(shipmentId || "")) return
   const db = createAdminClient()
   let owned = db.from("shipments").select("id").eq("tenant_id", ctx.tenant_id).eq("id", shipmentId)
   if (ctx.role === "client") owned = owned.eq("client_id", ctx.client_id!)
   const { data } = await owned.maybeSingle()
-  if (data) await recordLabelPrint(db, ctx, shipmentId)
+  if (data) await recordLabelPrint(db, ctx, shipmentId, fromPortal === true)
 }
 
+/** Many labels in one PDF for bulk printing in the client area. Each label goes through the same access rules as a single one. */
 export async function getShipmentLabelsBundleAction(shipmentIds: string[]): Promise<{ pdf: string | null; missing: string[] }> {
-  return bundleShipmentLabels(shipmentIds, fetchShipmentLabel)
+  return bundleShipmentLabels(shipmentIds, id => fetchShipmentLabel(id, true))
 }
 
 import { createShipment, dispatchShipment } from "@/lib/services/shipments/shipment-creator"
@@ -221,19 +223,21 @@ export async function getClientPortalStatsAction(clientId?: string, clientName?:
 
   const visibleShipments = clientShipments.slice(0, 500)
   const listDb = createAdminClient()
-  const [parcelSummaries, , priceAdjustments, labelPrints] = await Promise.all([
+  const [parcelSummaries, , priceAdjustments, labelPrints, deliveryDates] = await Promise.all([
     loadShipmentParcelSummaries(listDb, ctx.tenant_id, visibleShipments).catch(() => new Map()),
     // COD lives in the shipment snapshots; without it the list just shows no COD marker.
     attachCodFromSnapshots(listDb, ctx.tenant_id, visibleShipments).catch(() => undefined),
     // Every weight/price correction is shown to the client; a read failure only hides the marker.
     loadPriceAdjustmentTotals(listDb, ctx.tenant_id, visibleShipments.map(s => s.id)).catch(() => new Map()),
     loadLabelPrints(listDb, ctx.tenant_id, visibleShipments.map(s => s.id)).catch(() => new Map()),
+    loadShipmentDeliveryDates(listDb, ctx.tenant_id, visibleShipments).catch(() => new Map()),
   ])
   const displayShipments = visibleShipments.map(shipment => ({
     ...shipment,
     parcel_summary: parcelSummaries.get(shipment.id) || null,
     price_adjustment: priceAdjustments.get(shipment.id) ?? null,
     label_print: labelPrints.get(shipment.id) ?? null,
+    delivered_at: deliveryDates.get(shipment.id) ?? null,
     // Prepaid shipments are settled from the wallet: no invoice, shown as paid.
     ...(isPrepaidShipment(client, shipment) && !["anulado", "rascunho", "draft"].includes(shipment.status) ? { payment_status: "paid" as const } : {}),
   }))

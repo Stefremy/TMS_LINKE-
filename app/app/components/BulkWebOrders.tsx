@@ -22,7 +22,7 @@ async function mergedLabels(identifiers: string[]) {
   const pdfs: string[] = []
   for (let i = 0; i < identifiers.length; i += 5) {
     const batch = await Promise.all(identifiers.slice(i, i + 5).map(async id => {
-      const raw = await getShipmentLabelAction(id).catch(() => null)
+      const raw = await getShipmentLabelAction(id, true).catch(() => null)
       if (!raw?.trim()) return null
       if (!raw.trimStart().startsWith("^XA")) return raw
       const converted = await convertZplToPdfAction(raw).catch(() => null)

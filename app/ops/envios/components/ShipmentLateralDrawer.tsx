@@ -42,6 +42,7 @@ import { ShipmentChargeBreakdown } from "@/components/shipments/ShipmentChargeBr
 import { ShipmentPriceEditor } from "./ShipmentPriceEditor"
 import { codCents } from "@/lib/services/reembolsos/client-cod"
 import { withLabelPrint } from "@/components/shipments/LabelPrintIcon"
+import { useOptionalClientScope } from "@/app/app/components/ClientScope"
 
 interface ShipmentLateralDrawerProps {
   shipment: ShipmentDrawerRecord | null
@@ -52,6 +53,13 @@ interface ShipmentLateralDrawerProps {
   onUpdateShipment?: (updated: ShipmentDrawerRecord) => void
 }
 
+function PhoneLine({ phone }: { phone?: string | null }) {
+  const number = phone?.trim()
+  return number
+    ? <a href={`tel:${number.replace(/[^\d+]/g, "")}`} className="block break-words font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline"><span className="sr-only">Telefone: </span>{number}</a>
+    : <span className="block text-[10px] text-[var(--text-tertiary)]">Sem telefone</span>
+}
+
 export function ShipmentLateralDrawer({
   shipment,
   isOpen,
@@ -60,6 +68,8 @@ export function ShipmentLateralDrawer({
   onOpenIncidencia,
   onUpdateShipment
 }: ShipmentLateralDrawerProps) {
+  // This drawer is shared: inside a client scope it is the portal, otherwise Ops.
+  const inPortal = Boolean(useOptionalClientScope())
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null)
   const [timelineEvents, setTimelineEvents] = React.useState<ShipmentTimelineEvent[]>([])
   const [isLoadingTimeline, setIsLoadingTimeline] = React.useState(Boolean(shipment))
@@ -178,7 +188,7 @@ export function ShipmentLateralDrawer({
     if (String(rawStatus).toLowerCase() === "entregue") { notify.warning(DELIVERED_LABEL_MESSAGE); return }
     setIsPrinting(true)
     try {
-      let labelToDownload = await fetchOfficialShipmentLabel(shipment, getShipmentLabelAction, [
+      let labelToDownload = await fetchOfficialShipmentLabel(shipment, id => getShipmentLabelAction(id, inPortal), [
         carrierCode !== "N/A" ? carrierCode : null,
         internalRef,
       ])
@@ -445,6 +455,7 @@ export function ShipmentLateralDrawer({
               <span className="text-[10px] font-mono text-[var(--text-tertiary)] block">
                 {(shipment.sender_zip4 && shipment.sender_zip3) ? `${shipment.sender_zip4}-${shipment.sender_zip3}` : (shipment.sender?.zip || "4470-001 Maia, PT")}
               </span>
+              <PhoneLine phone={shipment.sender_phone || shipment.rawShipment?.sender_phone} />
             </div>
 
             {/* Destinatário */}
@@ -461,6 +472,7 @@ export function ShipmentLateralDrawer({
               <span className="text-[10px] font-mono text-[var(--text-tertiary)] block">
                 {(shipment.recipient_zip4 && shipment.recipient_zip3) ? `${shipment.recipient_zip4}-${shipment.recipient_zip3}` : (shipment.recipient?.zip || "1990-012 Lisboa, PT")}
               </span>
+              <PhoneLine phone={shipment.recipient_phone || shipment.rawShipment?.recipient_phone} />
             </div>
           </div>
         </div>

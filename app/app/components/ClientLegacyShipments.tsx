@@ -1,22 +1,20 @@
 import { Badge } from "@/components/ui/badge"
+import { DeliveryDate } from "@/components/shipments/ShipmentDates"
 import type { LegacyShipment } from "@/app/actions/legacy-shipments"
 
 // Old-platform rows shown inside the main shipments list, read-only and clearly marked.
 export type LegacyRow = LegacyShipment & { legacy: true }
 
-const STATUS: Record<string, { label: string; filter: string }> = {
-  Delivered: { label: "Entregue", filter: "entregue" },
-  Returned: { label: "Devolvido", filter: "devolvido" },
-  "Picked Up": { label: "Recolhido", filter: "em transito" },
-  "In Distribution": { label: "Em distribuição", filter: "em transito" },
+const STATUS: Record<string, string> = {
+  Delivered: "Entregue",
+  Returned: "Devolvido",
+  "Picked Up": "Recolhido",
+  "In Distribution": "Em distribuição",
 }
 const date = (value: string | null) => value ? new Date(value).toLocaleDateString("pt-PT", { timeZone: "Europe/Lisbon" }) : "—"
-const statusLabel = (r: LegacyRow) => STATUS[r.status || ""]?.label || r.status || "—"
+const statusLabel = (r: LegacyRow) => STATUS[r.status || ""] || r.status || "—"
 
 export const isLegacy = (row: object): row is LegacyRow => "legacy" in row
-export const legacyStatusFilter = (r: LegacyRow) => STATUS[r.status || ""]?.filter || ""
-export const legacySearchText = (r: LegacyRow) =>
-  [r.carrier_tracking_number, r.legacy_trk, r.reference, r.recipient_name, r.recipient_zip, r.recipient_city, r.recipient_phone].join(" ").toLowerCase()
 
 function Tracking({ r }: { r: LegacyRow }) {
   return (
@@ -29,6 +27,7 @@ function Tracking({ r }: { r: LegacyRow }) {
   )
 }
 
+const deliveredAt = (r: LegacyRow) => r.status === "Delivered" ? r.status_at : null
 const place = (r: LegacyRow) => [r.recipient_zip, r.recipient_city].filter(Boolean).join(" · ") || "—"
 
 export function LegacyTableRow({ r }: { r: LegacyRow }) {
@@ -36,9 +35,9 @@ export function LegacyTableRow({ r }: { r: LegacyRow }) {
     <tr className="bg-[var(--surface-muted)]/40">
       <td className="px-2" />
       <td className="py-3"><Tracking r={r} /></td>
-      <td className="py-3"><div className="font-semibold text-[var(--text-primary)]">{r.recipient_name || "—"}</div>{r.recipient_phone && <div className="font-mono text-[10px] text-[var(--text-tertiary)]">{r.recipient_phone}</div>}</td>
-      <td className="py-3 text-[var(--text-tertiary)] truncate max-w-[200px]">{place(r)}</td>
-      <td className="py-3"><span className="text-xs font-semibold text-[var(--text-secondary)]">{r.service || "—"}</span><div className="mt-1.5 text-[var(--text-tertiary)]">{r.volumes ?? "—"} Vol. · {r.weight_kg ?? "—"} kg</div></td>
+      <td className="max-w-[260px] py-3"><div className="truncate font-semibold text-[var(--text-primary)]">{r.recipient_name || "—"}</div><div className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)]">{place(r)}</div>{r.recipient_phone && <div className="font-mono text-[10px] text-[var(--text-tertiary)]">{r.recipient_phone}</div>}</td>
+      <td className="py-3"><span className="text-xs font-semibold text-[var(--text-secondary)]">{r.service || "—"}</span></td>
+      <td className="py-3"><div className="text-[var(--text-tertiary)]">{r.volumes ?? "—"} Vol. · {r.weight_kg ?? "—"} kg</div><DeliveryDate value={deliveredAt(r)} /></td>
       <td className="py-3"><Badge variant={r.status === "Delivered" ? "success" : "neutral"}>{statusLabel(r)}</Badge><div className="mt-1 text-[10px] text-[var(--text-tertiary)]">{date(r.status_at)}</div></td>
       <td className="py-3 text-right text-[var(--text-tertiary)]">—</td>
       <td className="py-3" />
@@ -52,6 +51,7 @@ export function LegacyCard({ r }: { r: LegacyRow }) {
       <div className="flex items-start justify-between gap-2"><Tracking r={r} /><Badge variant={r.status === "Delivered" ? "success" : "neutral"}>{statusLabel(r)}</Badge></div>
       <div className="text-xs"><span className="font-semibold text-[var(--text-primary)]">{r.recipient_name || "—"}</span> <span className="text-[var(--text-tertiary)]">{place(r)}{r.recipient_phone ? ` · ${r.recipient_phone}` : ""}</span></div>
       <div className="text-xs text-[var(--text-secondary)]">{r.service || "—"} · {r.volumes ?? "—"} Vol. · {r.weight_kg ?? "—"} kg</div>
+      <DeliveryDate value={deliveredAt(r)} />
     </div>
   )
 }

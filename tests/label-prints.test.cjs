@@ -29,11 +29,15 @@ test('a print is recorded with who printed it; a failure never blocks printing',
   const db = fakeDb()
   await recordLabelPrint(db, { tenant_id: 'T1', role: 'client', user: { id: 'U1' } }, 'S1')
   assert.equal(db.inserted[0].action, 'shipment_label_printed')
-  assert.deepEqual([db.inserted[0].details.shipment_id, db.inserted[0].details.by_client, db.inserted[0].user_id], ['S1', true, 'U1'])
+  assert.deepEqual([db.inserted[0].details.shipment_id, db.inserted[0].details.by_client, db.inserted[0].details.user_id], ['S1', true, 'U1'])
+  assert.equal(db.inserted[0].user_id, undefined, 'client logins are not in public.users: the foreign key would reject the record')
   await recordLabelPrint({ from() { throw new Error('down') } }, { tenant_id: 'T1', role: 'client' }, 'S1')
   // Ops prints are never proof that the client printed: nothing is recorded.
   for (const role of ['admin', 'employee']) await recordLabelPrint(db, { tenant_id: 'T1', role }, 'S2')
   assert.equal(db.inserted.length, 1)
+  // Staff inside the client area do count, recorded as staff.
+  await recordLabelPrint(db, { tenant_id: 'T1', role: 'admin', user: { id: 'A1' } }, 'S2', true)
+  assert.deepEqual([db.inserted[1].details.by_client, db.inserted[1].details.from_portal], [false, true])
 })
 
 test('lists get the first client print, ignore staff records and other tenants', async () => {
@@ -45,6 +49,16 @@ test('lists get the first client print, ignore staff records and other tenants',
   assert.equal(prints.has('S3'), false)
 })
 
+test('staff prints inside the client area turn green, but a client print always wins', async () => {
+  const staff = (id, at) => { const row = log(id, at, false); row.details.from_portal = true; return row }
+  const rows = [staff('S1', '2026-12-01T10:00:00Z'), staff('S2', '2026-12-01T10:00:00Z'), log('S2', '2026-12-03T10:00:00Z', true)]
+  for (const order of [rows, [...rows].reverse()]) {
+    const prints = await loadLabelPrints(fakeDb(order), 'T1', ['S1', 'S2'])
+    assert.deepEqual(prints.get('S1'), { at: '2026-12-01T10:00:00Z', byClient: false, count: 1 })
+    assert.deepEqual(prints.get('S2'), { at: '2026-12-03T10:00:00Z', byClient: true, count: 2 })
+  }
+})
+
 test('icon: coloured when printed or downloaded, grey without a record at any status (proof for disputes)', () => {
   const { LabelPrintIcon } = createLoader({ react: React, 'react/jsx-runtime': require('react/jsx-runtime'), 'lucide-react': require('lucide-react') })('components/shipments/LabelPrintIcon.tsx')
   const html = props => renderToStaticMarkup(React.createElement(LabelPrintIcon, props))
@@ -52,7 +66,7 @@ test('icon: coloured when printed or downloaded, grey without a record at any st
   assert.match(html({ shipment: printed }), /aria-label="Etiqueta impressa a [^"]+"/)
   assert.doesNotMatch(html({ shipment: printed }), /pelo cliente/, 'the client does not need to be told it was them')
   assert.match(html({ shipment: printed, staffView: true }), /Etiqueta impressa pelo cliente a /, 'Ops sees that the client printed it')
-  assert.match(html({ shipment: { status: 'pendente' }, staffView: true }), /O cliente ainda não imprimiu nem descarregou a etiqueta/)
+  assert.match(html({ shipment: { status: 'pendente' }, staffView: true }), /Etiqueta ainda não impressa nem descarregada na área do cliente/)
   assert.match(html({ shipment: { status: 'pendente' } }), /Etiqueta ainda não impressa nem descarregada/)
   assert.match(html({ shipment: { status: 'pendente' } }), /text-tertiary/)
   assert.match(html({ shipment: { status: 'entrada_rede' } }), /não impressa/, 'already in the network but never printed here: still grey')

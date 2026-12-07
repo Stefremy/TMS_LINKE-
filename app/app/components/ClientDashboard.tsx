@@ -57,6 +57,8 @@ import { ClientTopUpModal } from "@/app/app/components/ClientTopUpModal"
 import { useClientScope } from "./ClientScope"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
+import { ObservationsIcon } from "@/components/shipments/ObservationsIcon"
+import { DeliveryDate, IssueDate } from "@/components/shipments/ShipmentDates"
 import { CodIcon } from "@/components/shipments/CodIcon"
 import { LabelPrintIcon, withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
@@ -339,7 +341,7 @@ export function ClientDashboard() {
   }
 
   const fetchLabelForShipment = async (item: ShipmentRecord, fallbackRef?: string): Promise<string | null> => {
-    const rawLabel = await fetchOfficialShipmentLabel(item, getShipmentLabelAction, [fallbackRef])
+    const rawLabel = await fetchOfficialShipmentLabel(item, id => getShipmentLabelAction(id, true), [fallbackRef])
     return resolveLabel(rawLabel)
   }
 
@@ -855,12 +857,6 @@ export function ClientDashboard() {
             {/* ─── MOBILE CARDS VIEW (md:hidden) ─── */}
             <div className="tms-compact-list divide-y divide-[var(--border-subtle)]">
               {paginatedShipments.map((shipment) => {
-                const dateStr = shipment.created_at ? new Date(shipment.created_at).toLocaleDateString("pt-PT", {
-                  day: "2-digit",
-                  month: "2-digit",
-                  year: "numeric",
-                }) : "Hoje"
-
                 const tracking = shipment.tracking_number || shipment.id
 
                 const linkeRef =
@@ -892,16 +888,20 @@ export function ClientDashboard() {
                       <div className="flex min-w-0 items-start gap-1">
                       <div className="-ml-2 -mt-2.5 shrink-0"><CttCertificateCheckbox shipment={shipment} selection={certificateSelection} busy={generatingManifest} /></div>
                       <div className="min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => setDrawerShipment(shipment)}
-                          className="font-mono font-bold text-xs text-[var(--accent)] hover:underline truncate text-left flex items-center gap-1.5"
-                        >
-                          <span className="truncate">{primaryDisplay}</span>
-                          <OnlineOrderIcon order={onlineOrderFor(shipment)} />
-                          <CodIcon shipment={shipment} />
-<LabelPrintIcon shipment={shipment} />
-                        </button>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDrawerShipment(shipment)}
+                            className="min-w-0 font-mono font-bold text-xs text-[var(--accent)] hover:underline truncate text-left flex items-center gap-1.5"
+                          >
+                            <span className="truncate">{primaryDisplay}</span>
+                            <OnlineOrderIcon order={onlineOrderFor(shipment)} />
+                            <CodIcon shipment={shipment} />
+                            <LabelPrintIcon shipment={shipment} />
+                          </button>
+                          <ObservationsIcon observations={shipment.observations} />
+                        </div>
+                        <IssueDate value={shipment.created_at} />
                         {secondaryDisplay && (
                           <div className="font-mono text-xs text-[var(--text-tertiary)] truncate">
                             {isCorreos ? "CORREOS: " : "CTT: "}
@@ -940,7 +940,7 @@ export function ClientDashboard() {
                     </div>
 
                     {hasCttClosure(shipment) && <span className="mt-1 inline-flex w-fit items-center gap-1 rounded border border-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]"><FileCheck2 className="w-3 h-3" />Certificado Gerado</span>}
-                    <ShipmentParcelWeight summary={shipment.parcel_summary} />
+                    <div><ShipmentParcelWeight summary={shipment.parcel_summary} /><DeliveryDate value={shipment.delivered_at} /></div>
 
                     {/* Bottom Row: Date, Price & Quick Actions */}
                     <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]/60 text-xs">
@@ -949,7 +949,6 @@ export function ClientDashboard() {
                           {shipment.sell_price ? <ShipmentPriceHover shipmentId={String(shipment.id)} sellPrice={shipment.sell_price}>{`${Number(shipment.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "0.00€"}
                           <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone clientView className="ml-1.5 align-middle" />
                         </span>
-                        <span className="text-xs text-[var(--text-tertiary)]">{dateStr}</span>
                       </div>
 
                       <div className="flex items-center gap-1.5">
@@ -1036,7 +1035,7 @@ export function ClientDashboard() {
                   <th className="py-3.5 px-5">Guia / Rastreio</th>
                   <th className="py-3.5 px-5">Serviço / Operador</th>
                   <th className="py-3.5 px-5">Destinatário & Destino</th>
-                  <th className="py-3.5 px-5">Data Emissão</th>
+                  <th className="py-3.5 px-5">Volumes / Entrega</th>
                   <th className="py-3.5 px-5">Valor <span className="normal-case font-medium text-[10px]">s/ IVA</span></th>
                   <th className="py-3.5 px-5">Estado</th>
                   <th className="py-3.5 px-5 text-right">Ações</th>
@@ -1044,14 +1043,6 @@ export function ClientDashboard() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {paginatedShipments.map((shipment) => {
-                  const dateStr = shipment.created_at ? new Date(shipment.created_at).toLocaleDateString("pt-PT", {
-                    day: "2-digit",
-                    month: "2-digit",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit"
-                  }) : "Hoje"
-
                   const tracking = shipment.tracking_number || shipment.id
 
                   return (
@@ -1084,17 +1075,21 @@ export function ClientDashboard() {
 
                           return (
                             <div className="flex flex-col gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => setDrawerShipment(shipment)}
-                                className="font-mono font-bold text-[var(--accent)] hover:text-[var(--accent-hover)] hover:underline text-xs flex items-center gap-1.5 cursor-pointer text-left transition-colors"
-                                title="Clique para ver os detalhes do envio e rastreio interno"
-                              >
-                                <span>{primaryDisplay}</span>
-                                <OnlineOrderIcon order={onlineOrderFor(shipment)} />
-                                <CodIcon shipment={shipment} />
-<LabelPrintIcon shipment={shipment} />
-                              </button>
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setDrawerShipment(shipment)}
+                                  className="min-w-0 font-mono font-bold text-[var(--accent)] hover:text-[var(--accent-hover)] hover:underline text-xs flex items-center gap-1.5 cursor-pointer text-left transition-colors"
+                                  title="Clique para ver os detalhes do envio e rastreio interno"
+                                >
+                                  <span>{primaryDisplay}</span>
+                                  <OnlineOrderIcon order={onlineOrderFor(shipment)} />
+                                  <CodIcon shipment={shipment} />
+                                  <LabelPrintIcon shipment={shipment} />
+                                </button>
+                                <ObservationsIcon observations={shipment.observations} />
+                              </div>
+                              <IssueDate value={shipment.created_at} />
                               {secondaryDisplay && (
                                 <div className="flex items-center gap-1 font-mono text-xs font-semibold text-[var(--text-secondary)] mt-0.5" title={isCorreos ? "Expedición / Rastreio Correos Express" : "Objeto / Guia CTT Expresso"}>
                                   <span className="text-[var(--text-tertiary)] font-sans text-xs uppercase font-bold tracking-wide">{isCorreos ? "CORREOS:" : "CTT:"}</span>
@@ -1124,7 +1119,6 @@ export function ClientDashboard() {
                             {getClientServiceName(shipment.service_type || "CTT Expresso")}
                           </span>
                         </div>
-                        <div className="mt-1.5"><ShipmentParcelWeight summary={shipment.parcel_summary} /></div>
                       </td>
 
                       {/* Destinatário */}
@@ -1136,15 +1130,16 @@ export function ClientDashboard() {
                         </div>
                       </td>
 
-                      {/* Data */}
-                      <td className="py-4 px-5 text-[var(--text-secondary)] whitespace-nowrap">
-                        {dateStr}
+                      {/* Volumes, peso e data de entrega */}
+                      <td className="py-4 px-5">
+                        <ShipmentParcelWeight summary={shipment.parcel_summary} />
+                        <DeliveryDate value={shipment.delivered_at} />
                       </td>
 
                       {/* Valor */}
                       <td className="py-4 px-5 font-mono font-bold text-[var(--text-primary)]">
                         {shipment.sell_price ? <ShipmentPriceHover shipmentId={String(shipment.id)} sellPrice={shipment.sell_price}>{`${Number(shipment.sell_price).toFixed(2)}€`}</ShipmentPriceHover> : "—"}
-                        <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone clientView className="ml-1.5 align-middle" />
+                        <PriceAdjustmentChip adjustment={shipment.price_adjustment} price={shipment.sell_price} hideWhenNone clientView className="mt-1 block w-fit" />
                       </td>
 
                       {/* Estado */}

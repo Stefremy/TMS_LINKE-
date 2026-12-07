@@ -101,7 +101,7 @@ import { clientCanPrintLabel } from "@/lib/shipments/label-access"
 import { recordLabelPrint } from "./label-prints"
 
 /** Retrieve only saved official carrier labels, never create another shipment or a substitute label. */
-export async function fetchShipmentLabel(identifier: string): Promise<string | null> {
+export async function fetchShipmentLabel(identifier: string, fromPortal = false): Promise<string | null> {
   const ctx = await requireUser()
   const cleanId = String(identifier || "").trim()
   if (!ctx.tenant_id || !cleanId || cleanId.length > 160 || !/^[A-Za-z0-9._/-]+$/.test(cleanId)) return null
@@ -159,9 +159,9 @@ export async function fetchShipmentLabel(identifier: string): Promise<string | n
     if (label.trimStart().startsWith("^XA")) label = await convertZplToPdfBase64(label)
     if (isCorreosShipment(saved) && await isCorreosPdfLabel(label)) label = await applyLinkeLogoToCorreosLabel(label)
     else if (!isCorreosShipment(saved)) label = await applyLinkeLogoToCttLabel(label, saved.carrier_tracking_number || saved.ctt_object_id || shipment?.carrier_tracking_number || saved.tracking_number)
-    // Every label handed out is printed or downloaded: the lists show it as printed.
+    // Every label handed out in the client area is printed or downloaded: the lists show it as printed.
     const printedId = String(shipment?.id || saved.id || "")
-    if (isValidUuid(printedId)) await recordLabelPrint(supabase, ctx, printedId)
+    if (isValidUuid(printedId)) await recordLabelPrint(supabase, ctx, printedId, fromPortal)
     return label
   } catch (err) {
     console.warn("fetchShipmentLabel: label lookup failed:", errorMessage(err))

@@ -170,7 +170,7 @@ setTimelineEvents(data || [])
     : clientView && !clientCanPrintLabel(currentShipment?.status) ? CLIENT_LABEL_LOCKED_MESSAGE : ""
 
   const fetchLabelForShipment = async (): Promise<string | null> => {
-    const rawLabel = await fetchOfficialShipmentLabel(currentShipment, getShipmentLabelAction, [carrierTracking, tracking])
+    const rawLabel = await fetchOfficialShipmentLabel(currentShipment, id => getShipmentLabelAction(id, clientView), [carrierTracking, tracking])
     return resolveLabel(rawLabel)
   }
 

@@ -67,6 +67,8 @@ export interface ShipmentRecord {
   isReturn?: boolean | string
   driver_id?: string
   driver_name?: string
+  /** Client lists: time of the carrier's delivery event (see loadShipmentDeliveryDates). */
+  delivered_at?: string | null
   delivery_date?: string
   expected_delivery_date?: string
   has_label?: boolean
@@ -85,12 +87,15 @@ export interface ShipmentRecord {
   volume?: number
   volumes?: number
   goods_description?: string
+  observations?: string | null
+  client_reference?: string | null
   ctt_manifest_pdf?: string
   declared_weight?: number
   cod_value?: number
   cod_amount?: number
   insured_value?: number
   is_cod?: boolean
+  cod_enabled?: boolean
   is_insurance?: boolean
   is_fragil?: boolean
   is_sms_notification?: boolean
