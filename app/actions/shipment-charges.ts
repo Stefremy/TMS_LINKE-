@@ -1,6 +1,6 @@
 'use server'
 
-import { requireEmployee, requireUser } from '@/lib/auth/context'
+import { requireUser } from '@/lib/auth/context'
 import { getMyProfile } from '@/lib/auth/profile'
 import { hasPermission, PERMISSIONS } from '@/lib/auth/permissions'
 import { planManualPrice, type ManualPriceSplit } from '@/lib/billing/manual-price'
@@ -75,7 +75,8 @@ const SHIPMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 /** Price edits move money (wallet balance / next invoice): finance staff and super-admins only. */
 async function priceEditContext(shipmentId: string) {
-  const ctx = await requireEmployee()
+  // Clients open the same side panel: requireEmployee would redirect them to /login and reload their page.
+  const ctx = await requireUser()
   if (!hasPermission(ctx, PERMISSIONS.finance) || typeof shipmentId !== 'string' || !SHIPMENT_ID.test(shipmentId)) return null
   const db = createAdminClient()
   const { data: row, error } = await db.from('shipments').select('id, tenant_id, client_id, sell_price, service_type, recipient_zip4, recipient_zip3')

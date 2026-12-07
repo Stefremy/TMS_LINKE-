@@ -327,9 +327,6 @@ export async function emitCttShipmentAction(shipmentInput: {
   if (shipmentInput.selectedSpecialServices?.includes('fragil')) {
     obsLines.push("CUIDADO: FRÁGIL")
   }
-  if (shipmentInput.selectedSpecialServices?.includes('cod') && shipmentInput.codValue) {
-    obsLines.push(`COBRANÇA: ${shipmentInput.codValue.toFixed(2)}€`)
-  }
   if (shipmentInput.selectedSpecialServices?.includes('auth_return')) {
     obsLines.push("LOGÍSTICA INVERSA")
   }

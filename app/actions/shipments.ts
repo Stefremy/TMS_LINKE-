@@ -581,7 +581,6 @@ export async function emitClientGuiaAction(data: {
 
         const obsLines: string[] = []
         if (data.selectedSpecialServices?.includes("fragil")) obsLines.push("CUIDADO: FRÁGIL")
-        if (data.selectedSpecialServices?.includes("cod") && data.codValue) obsLines.push(`COBRANÇA: ${data.codValue.toFixed(2)}€`)
         if (data.selectedSpecialServices?.includes("auth_return")) obsLines.push("LOGÍSTICA INVERSA")
         if (data.observations) obsLines.push(data.observations)
         const observations = obsLines.length > 0 ? obsLines.join(" | ").substring(0, 40) : undefined

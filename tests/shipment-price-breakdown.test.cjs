@@ -91,6 +91,20 @@ test('clients only see their own shipments; staff see any client in their tenant
   assert.equal((await chargesAction({ user: staff, shipments: [shipment()], snapshots: [snapshot()] }).action(S)).totalWithVat, 5.07)
 })
 
+test('opening the side panel as a client hides the price editor without redirecting, and never allows an edit', async () => {
+  const redirected = async () => { throw new Error('NEXT_REDIRECT /login') }
+  const db = { from() { throw new Error('must not query') }, rpc() { throw new Error('must not write') } }
+  for (const user of [client, { tenant_id: T, role: 'employee', permissions: [] }]) {
+    const actions = createLoader({
+      '@/lib/auth/context': { requireUser: async () => user, requireEmployee: redirected },
+      '@/lib/supabase/server': { createAdminClient: () => db }, '@/lib/auth/profile': { getMyProfile: async () => null },
+    })('app/actions/shipment-charges.ts')
+    assert.equal(await actions.getShipmentPriceEditorAction(S), null)
+    const result = await actions.adjustShipmentPriceAction({ shipmentId: S, expectedPrice: 4.12, basePrice: 1, reason: 'teste' })
+    assert.equal(result.success, false)
+  }
+})
+
 test('invalid shipment ids never reach the database', async () => {
   const { action, db } = chargesAction({ user: client, shipments: [shipment()], snapshots: [snapshot()] })
   for (const id of ['', 'abc', `${S}' or 1=1`, null]) assert.equal(await action(id), null)
