@@ -45,6 +45,9 @@ import { CodIcon } from "@/components/shipments/CodIcon"
 import { LabelPrintIcon } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { CountryFlag } from "@/components/shipments/CountryFlag"
+import { CountrySelect } from "@/components/country-select"
+import { ExtrasSelect, type ExtraOption } from "@/components/shipments/ExtrasSelect"
+import { ObservationsIcon } from "@/components/shipments/ObservationsIcon"
 
 interface EnviosClientProps {
   envios: ShipmentListRow[]
@@ -58,6 +61,7 @@ interface EnviosClientProps {
   }
   initialFilters?: ShipmentListFilters
   filterFacets?: ShipmentFilterFacets
+  extraOptions?: ExtraOption[]
   filterError?: string | null
   initialSearch?: string
   initialStatus?: string
@@ -65,7 +69,7 @@ interface EnviosClientProps {
 }
 
 
-export function EnviosClient({ envios, recolhas, clients, pagination, initialSearch, initialStatus, initialFilters = EMPTY_SHIPMENT_FILTERS, filterFacets, filterError, canHardDelete = false }: EnviosClientProps) {
+export function EnviosClient({ envios, recolhas, clients, pagination, initialSearch, initialStatus, initialFilters = EMPTY_SHIPMENT_FILTERS, filterFacets, extraOptions = [], filterError, canHardDelete = false }: EnviosClientProps) {
   const router = useRouter()
   const [searchQuery, setSearchQuery] = React.useState(initialSearch || "")
   const [requestedSearch, setRequestedSearch] = React.useState(initialSearch || "")
@@ -211,7 +215,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
   const facets = viewMode === "envios" ? filterFacets || buildShipmentFilterFacets(envios.map(item => item.rawShipment || {}))
     : buildShipmentFilterFacets(recolhas.map(item => item.rawShipment || {}))
   const filteredEnvios = viewMode === "envios" ? envios : dataSource.filter(item =>
-    matchesShipmentListFilters(item.rawShipment || {}, filters, searchQuery, "Todos"))
+    matchesShipmentListFilters(item.rawShipment || {}, { ...filters, country: "", originPostal: "", destinationPostal: "", extras: "" }, searchQuery, "Todos"))
   const dateError = shipmentFiltersError(filters)
 
   return (
@@ -296,7 +300,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
               : <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] pointer-events-none" />}
             <input 
               type="text" 
-              placeholder="Pesquisar guia, cliente, destino ou telefone"
+              placeholder="Pesquisar guia, cliente, destino, telefone, referência ou observações"
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setSearchAutoEnabled(true) }}
               onKeyDown={event => { if (event.key === "Enter" && viewMode === "envios") navigateFilters() }}
@@ -388,6 +392,24 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                 <option value="">Todos</option><option value="__none__">Sem motorista atribuído</option>{facets.drivers.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
+            {viewMode === "envios" && <>
+              <label className="flex w-44 flex-col gap-1 font-semibold text-[var(--text-secondary)]">
+                País Destino
+                <CountrySelect aria-label="País Destino" emptyLabel="Todos" value={filters.country} onValueChange={country => setFilters(prev => ({ ...prev, country }))} className="border border-[var(--border-strong)] rounded-md px-2 py-1.5 focus:outline-none focus:border-[var(--accent)] bg-[var(--surface-bg)] text-[var(--text-primary)]" />
+              </label>
+              <label className="flex w-28 flex-col gap-1 font-semibold text-[var(--text-secondary)]">
+                CP Origem
+                <input type="text" aria-label="CP Origem" autoComplete="off" maxLength={12} placeholder="4800-123" value={filters.originPostal} onChange={e => setFilters(prev => ({ ...prev, originPostal: e.target.value }))} className="border border-[var(--border-strong)] rounded-md px-2 py-1.5 focus:outline-none focus:border-[var(--accent)] bg-[var(--surface-bg)] text-[var(--text-primary)]" />
+              </label>
+              <label className="flex w-28 flex-col gap-1 font-semibold text-[var(--text-secondary)]">
+                CP Destino
+                <input type="text" aria-label="CP Destino" autoComplete="off" maxLength={12} placeholder="4800-123" value={filters.destinationPostal} onChange={e => setFilters(prev => ({ ...prev, destinationPostal: e.target.value }))} className="border border-[var(--border-strong)] rounded-md px-2 py-1.5 focus:outline-none focus:border-[var(--accent)] bg-[var(--surface-bg)] text-[var(--text-primary)]" />
+              </label>
+              <div className="flex w-48 flex-col gap-1 font-semibold text-[var(--text-secondary)]">
+                <span>Serviços extra</span>
+                <ExtrasSelect selected={filters.extras ? filters.extras.split(",") : []} options={extraOptions} onChange={extras => setFilters(prev => ({ ...prev, extras: extras.join(",") }))} className="border border-[var(--border-strong)] rounded-md px-2 py-1.5 focus:outline-none focus:border-[var(--accent)] bg-[var(--surface-bg)] text-[var(--text-primary)]" />
+              </div>
+            </>}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
             <p className="text-[11px] text-[var(--text-secondary)]">{viewMode === "envios" ? "Os filtros abrangem todos os envios, antes da paginação. Data de recolha usa a primeira recolha confirmada." : "Data agendada usa a data prevista do pedido de recolha."}</p>
@@ -508,6 +530,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                         </button>
                         <OnlineOrderIcon order={envio.onlineOrder} />
                         <CodIcon shipment={envio.rawShipment} />
+                        <ObservationsIcon observations={envio.rawShipment?.observations} />
                         <LabelPrintIcon shipment={envio.rawShipment} staffView />
                         <span className="px-1.5 py-0.2 bg-[var(--accent)] text-white text-[8px] font-bold rounded uppercase">
                           {envio.trk?.tag || "A01"}
@@ -666,6 +689,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                     </button>
                     <OnlineOrderIcon order={envio.onlineOrder} />
                     <CodIcon shipment={envio.rawShipment} />
+                    <ObservationsIcon observations={envio.rawShipment?.observations} />
                     </div>
                     <span className="text-[var(--text-tertiary)] text-[12px]">{envio.trk?.date}</span>
                     {envio.trk?.ref && envio.trk.ref !== envio.trk.id && (

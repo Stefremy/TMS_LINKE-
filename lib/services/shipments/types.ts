@@ -89,6 +89,8 @@ export interface ShipmentRecord {
   goods_description?: string
   observations?: string | null
   client_reference?: string | null
+  /** Ops list only, when searching or filtering by extras (see shipmentExtras). */
+  extra_services?: string[]
   ctt_manifest_pdf?: string
   declared_weight?: number
   cod_value?: number

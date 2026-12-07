@@ -6,7 +6,7 @@ const { renderToStaticMarkup } = require('react-dom/server')
 const { createLoader } = require('./helpers/load-typescript.cjs')
 
 // In-memory PostgREST stand-in: eq/in on columns or `details->>key`, select aliases, order, range/limit.
-function fakeDb(tables, { failOn } = {}) {
+function fakeDb(tables, { failOn, rpc = async () => ({ data: null, error: { message: 'function missing' } }) } = {}) {
   const read = (row, path) => {
     const m = /^details->>?(\w+)$/.exec(path)
     if (!m) return row[path]
@@ -14,6 +14,7 @@ function fakeDb(tables, { failOn } = {}) {
     return path.includes('->>') && v !== undefined && v !== null ? String(v) : v
   }
   return {
+    rpc,
     from(table) {
       let rows = [...(tables[table] || [])], columns = '*', from = 0, to = Infinity
       const q = {
@@ -83,6 +84,19 @@ test('lists get the observações of the latest snapshot, never those of another
   await attachCodFromSnapshots(db, 'T1', rows)
   assert.deepEqual(rows.map(row => row.observations ?? null), ['Ligar antes', null, null])
   assert.deepEqual([rows[0].client_reference, rows[0].recipient_country], ['ENC-1', 'ES'])
+})
+
+test('with the database function the list reads it once and never the snapshots, with the same client check', async () => {
+  const calls = []
+  const db = fakeDb({}, { failOn: 'audit_log', rpc: async (name, args) => {
+    calls.push([name, args])
+    return { data: [{ shipment_id: 's1', client_id: 'C1', cod_value: 25, observations: 'Ligar antes' }, { shipment_id: 'foreign', client_id: 'OTHER', cod_value: 99, observations: 'Privado' }], error: null }
+  } })
+  const rows = ['s1', 'foreign'].map(id => ({ id, client_id: 'C1' }))
+  await attachCodFromSnapshots(db, 'T1', rows)
+  assert.deepEqual(calls, [['shipment_list_details', { p_tenant: 'T1', p_ids: ['s1', 'foreign'] }]])
+  assert.deepEqual([rows[0].cod_value, rows[0].observations], [25, 'Ligar antes'])
+  assert.deepEqual([rows[1].cod_value || 0, rows[1].observations ?? null], [0, null])
 })
 
 test('snapshots of other tenants are ignored', async () => {

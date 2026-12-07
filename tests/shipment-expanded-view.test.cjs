@@ -19,7 +19,7 @@ test('shipment view expands, restores with Escape and removes its keyboard liste
     'next/navigation':{useRouter:()=>({refresh(){},push(){}})},
     'lucide-react':new Proxy({},{get:(_,name)=>name}),
     '@/lib/hooks/useTrackingPolling':{useTrackingPolling(){}},
-    '@/components/shipments/ShipmentParcelWeight':{},'@/components/ui/refresh-icon':{},
+    '@/components/ui/popover':{Popover:'div',PopoverTrigger:'button',PopoverContent:'div'},'@/components/shipments/ObservationsIcon':{ObservationsIcon:()=>null},'@/components/shipments/ShipmentParcelWeight':{},'@/components/ui/refresh-icon':{},
     './ActionMenu':{},'./FerramentasMenu':{},'./NovaRecolhaModal':{},'./ManifestModal':{},'./ShipmentLateralDrawer':{},
     '@/app/app/components/ClientShipmentDetailModal':{},'@/lib/carrier-logos':{},'@/lib/status-helpers':{},
     '@/app/actions/ctt':{},'@/app/actions/shipments':{},'@/components/ui/button':{Button:'button'},'@/components/ui/badge':{},

@@ -28,7 +28,7 @@ test('date ranges are inclusive in Lisbon, use the selected field, and never tre
  assert.ok(shipmentFiltersError({...empty,dateFrom:'2026-02-30'}))
 })
 test('query roundtrip preserves all active filters and resets page without losing zeroes or accented values',()=>{
- const filters={...empty,dateField:'created',dateFrom:'2026-10-01',dateTo:'2026-10-29',service:'Guia DD · Ilhas',carrier:'ctt',carrierOp:'neq',context:'islands',type:'return',driver:'d1'}
+ const filters={...empty,dateField:'created',dateFrom:'2026-10-01',dateTo:'2026-10-29',service:'Guia DD · Ilhas',carrier:'ctt',carrierOp:'neq',context:'islands',type:'return',driver:'d1',country:'PT',originPostal:'4800',destinationPostal:'9000-001',extras:'cod,fragil'}
  const query=shipmentListQuery(filters,'CE123PT','Entregue')
  assert.deepEqual(readShipmentListFilters(Object.fromEntries(new URLSearchParams(query))),filters)
  assert.equal(new URLSearchParams(query).has('page'),false)
@@ -128,4 +128,35 @@ test('default view and status tabs read only the page in full and return exactly
   for(const q of fullReads)assert.ok(q.filters.find(f=>f.field==='id').value.length<=pageSize,label)
   for(const q of fast.db.queries.filter(q=>q.table==='audit_log'&&q.filters.some(f=>f.field==='details->>id')))assert.ok(q.filters.find(f=>f.field==='details->>id').value.length<=pageSize,label)
  }
+})
+test('country, origin and destination postal codes filter by the start of the code, with or without the dash',()=>{
+ const r={...row,sender_zip4:'4800',sender_zip3:'123',recipient_zip4:'4000',recipient_zip3:'001'}
+ for(const f of [{country:'PT'},{originPostal:'48'},{originPostal:'4800-123'},{destinationPostal:'4000 001'},{originPostal:'4800',destinationPostal:'4000'}])assert.equal(match(r,{...empty,...f}),true,JSON.stringify(f))
+ for(const f of [{country:'ES'},{originPostal:'4000'},{destinationPostal:'4800'}])assert.equal(match(r,{...empty,...f}),false,JSON.stringify(f))
+ assert.equal(match({...row,recipient_country:'ES',recipient_postal:'28001'},{...empty,country:'ES',destinationPostal:'28'}),true)
+})
+test('extras filter needs every chosen extra; search reads reference and observações; another client snapshot never counts',async()=>{
+ const {DEFAULT_STANDARD_SPECIAL_FEES:fees}=createLoader({})('lib/pricing/special-fee-catalogue.ts')
+ const fee=fees.find(f=>!/cod$/.test(f.special_service_code)),key=fee.special_service_code.replace(/^correos_/,'')
+ const paid=JSON.stringify([{name:fee.special_service_name,amount:1}])
+ const data={rows:['a','b','c'].map(id=>native(id)),snapshots:[snapshot('a',{client_id:CLIENT,special_fees_description:paid,cod_value:10,observations:'Ligar antes',client_reference:'ENC-77'}),
+  snapshot('b',{client_id:CLIENT,special_fees_description:paid}),snapshot('c',{client_id:'other',special_fees_description:paid,cod_value:5,observations:'Ligar antes'})]}
+ const ids=async o=>(await harness(data).load(o)).data.map(s=>s.id)
+ assert.deepEqual(await ids({filters:{...empty,extras:key}}),['a','b'])
+ assert.deepEqual(await ids({filters:{...empty,extras:`${key},cod`}}),['a'])
+ assert.deepEqual(await ids({search:'ligar'}),['a'])
+ assert.deepEqual(await ids({search:'enc-77'}),['a'])
+})
+test('without the database function a plain search still works, and the extras filter fails instead of showing a wrong list',async()=>{
+ const h=harness({rows:[native('a',{recipient_name:'Rita'})]}),rpc=h.db.client.rpc
+ h.db.client.rpc=async(name,p)=>name==='shipment_list_details'?{data:null,error:{message:'missing'}}:rpc(name,p)
+ assert.equal((await h.load({search:'rita'})).total,1)
+ await assert.rejects(h.load({filters:{...empty,extras:'cod'}}),/serviços extra/)
+})
+test('pickup dates of a long list are read in requests of at most 200 shipments',async()=>{
+ const {loadShipmentPickupDates}=createLoader({})('lib/services/shipments/shipment-pickup-dates.ts')
+ const ids=Array.from({length:450},(_,i)=>`s${i}`)
+ const db=fakeSupabase({tracking_events:['s0','s449'].map(id=>({id,tenant_id:TENANT,shipment_id:id,event_code:'EMP',timestamp:'2026-10-29T10:00:00Z'}))})
+ assert.deepEqual([...(await loadShipmentPickupDates(db.client,TENANT,ids)).keys()],['s0','s449'])
+ assert.deepEqual(db.queries.map(q=>q.filters.find(f=>f.field==='shipment_id').value.length).sort(),[200,200,50])
 })

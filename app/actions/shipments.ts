@@ -12,6 +12,7 @@ import { calculateOversizeSurcharge } from "@/lib/pricing/oversize-surcharge"
 import { createAdminClient } from "@/lib/supabase/server"
 import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
 import { loadPriceAdjustmentTotals } from "@/lib/services/shipments/price-adjustment-totals"
+import { loadShipmentPickupDates } from "@/lib/services/shipments/shipment-pickup-dates"
 import { loadShipmentDeliveryDates } from "@/lib/services/shipments/shipment-delivery-dates"
 import { loadLabelPrints, recordLabelPrint } from "@/lib/services/shipments/label-prints"
 import { revalidatePath } from "next/cache"
@@ -223,7 +224,7 @@ export async function getClientPortalStatsAction(clientId?: string, clientName?:
 
   const visibleShipments = clientShipments.slice(0, 500)
   const listDb = createAdminClient()
-  const [parcelSummaries, , priceAdjustments, labelPrints, deliveryDates] = await Promise.all([
+  const [parcelSummaries, , priceAdjustments, labelPrints, deliveryDates, pickupDates] = await Promise.all([
     loadShipmentParcelSummaries(listDb, ctx.tenant_id, visibleShipments).catch(() => new Map()),
     // COD lives in the shipment snapshots; without it the list just shows no COD marker.
     attachCodFromSnapshots(listDb, ctx.tenant_id, visibleShipments).catch(() => undefined),
@@ -231,6 +232,7 @@ export async function getClientPortalStatsAction(clientId?: string, clientName?:
     loadPriceAdjustmentTotals(listDb, ctx.tenant_id, visibleShipments.map(s => s.id)).catch(() => new Map()),
     loadLabelPrints(listDb, ctx.tenant_id, visibleShipments.map(s => s.id)).catch(() => new Map()),
     loadShipmentDeliveryDates(listDb, ctx.tenant_id, visibleShipments).catch(() => new Map()),
+    loadShipmentPickupDates(listDb, ctx.tenant_id, visibleShipments.map(s => s.id)).catch(() => new Map()),
   ])
   const displayShipments = visibleShipments.map(shipment => ({
     ...shipment,
@@ -238,6 +240,7 @@ export async function getClientPortalStatsAction(clientId?: string, clientName?:
     price_adjustment: priceAdjustments.get(shipment.id) ?? null,
     label_print: labelPrints.get(shipment.id) ?? null,
     delivered_at: deliveryDates.get(shipment.id) ?? null,
+    picked_up_at: pickupDates.get(shipment.id) ?? null,
     // Prepaid shipments are settled from the wallet: no invoice, shown as paid.
     ...(isPrepaidShipment(client, shipment) && !["anulado", "rascunho", "draft"].includes(shipment.status) ? { payment_status: "paid" as const } : {}),
   }))

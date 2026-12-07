@@ -37,7 +37,7 @@ export function LegacyTableRow({ r }: { r: LegacyRow }) {
       <td className="py-3"><Tracking r={r} /></td>
       <td className="max-w-[260px] py-3"><div className="truncate font-semibold text-[var(--text-primary)]">{r.recipient_name || "—"}</div><div className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)]">{place(r)}</div>{r.recipient_phone && <div className="font-mono text-[10px] text-[var(--text-tertiary)]">{r.recipient_phone}</div>}</td>
       <td className="py-3"><span className="text-xs font-semibold text-[var(--text-secondary)]">{r.service || "—"}</span></td>
-      <td className="py-3"><div className="text-[var(--text-tertiary)]">{r.volumes ?? "—"} Vol. · {r.weight_kg ?? "—"} kg</div><DeliveryDate value={deliveredAt(r)} /></td>
+      <td className="py-3"><div className="text-[var(--text-tertiary)]">{r.volumes ?? "—"} Vol. · {r.weight_kg ?? "—"} kg</div><DeliveryDate value={deliveredAt(r)} dateOnly /></td>
       <td className="py-3"><Badge variant={r.status === "Delivered" ? "success" : "neutral"}>{statusLabel(r)}</Badge><div className="mt-1 text-[10px] text-[var(--text-tertiary)]">{date(r.status_at)}</div></td>
       <td className="py-3 text-right text-[var(--text-tertiary)]">—</td>
       <td className="py-3" />
@@ -51,7 +51,7 @@ export function LegacyCard({ r }: { r: LegacyRow }) {
       <div className="flex items-start justify-between gap-2"><Tracking r={r} /><Badge variant={r.status === "Delivered" ? "success" : "neutral"}>{statusLabel(r)}</Badge></div>
       <div className="text-xs"><span className="font-semibold text-[var(--text-primary)]">{r.recipient_name || "—"}</span> <span className="text-[var(--text-tertiary)]">{place(r)}{r.recipient_phone ? ` · ${r.recipient_phone}` : ""}</span></div>
       <div className="text-xs text-[var(--text-secondary)]">{r.service || "—"} · {r.volumes ?? "—"} Vol. · {r.weight_kg ?? "—"} kg</div>
-      <DeliveryDate value={deliveredAt(r)} />
+      <DeliveryDate value={deliveredAt(r)} dateOnly />
     </div>
   )
 }

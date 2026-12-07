@@ -10,9 +10,15 @@ export type ShipmentListFilters = {
   context: string
   type: string
   driver: string
+  country: string
+  originPostal: string
+  destinationPostal: string
+  /** Option keys separated by commas; the shipment must have every one. */
+  extras: string
 }
 export const EMPTY_SHIPMENT_FILTERS: ShipmentListFilters = {
   dateField: "pickup", dateFrom: "", dateTo: "", service: "", carrier: "", carrierOp: "eq", context: "", type: "", driver: "",
+  country: "", originPostal: "", destinationPostal: "", extras: "",
 }
 export type FilterableShipment = {
   id?: string; created_at?: string; updated_at?: string; picked_up_at?: string | null
@@ -22,6 +28,7 @@ export type FilterableShipment = {
   recipient_phone?: string | null; sender_phone?: string | null
   recipient_zip4?: string; recipient_zip3?: string; status?: string; sell_price?: number | string
   is_return?: boolean | string; isReturn?: boolean | string; driver_id?: string; driver_name?: string
+  sender_zip4?: string; sender_zip3?: string; observations?: string | null; client_reference?: string | null; extra_services?: string[]
 }
 export type ShipmentFilterFacets = { services: string[]; carriers: { value: string; label: string }[]; drivers: { value: string; label: string }[] }
 export const normalizeFilterText = (value: unknown) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim()
@@ -30,7 +37,8 @@ export function readShipmentListFilters(params: Record<string, string | string[]
   const string = (key: string) => typeof params[key] === "string" ? params[key] as string : ""
   return { dateField: ["created", "updated"].includes(string("dateField")) ? string("dateField") as "created" | "updated" : "pickup",
     dateFrom: string("dateFrom"), dateTo: string("dateTo"), service: string("service"), carrier: string("carrier"),
-    carrierOp: string("carrierOp") === "neq" ? "neq" : "eq", context: string("context"), type: string("type"), driver: string("driver") }
+    carrierOp: string("carrierOp") === "neq" ? "neq" : "eq", context: string("context"), type: string("type"), driver: string("driver"),
+    country: string("country"), originPostal: string("originPostal"), destinationPostal: string("destinationPostal"), extras: string("extras") }
 }
 export function shipmentFiltersError(filters: ShipmentListFilters): string | null {
   for (const date of [filters.dateFrom, filters.dateTo]) if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
@@ -49,8 +57,12 @@ export function shipmentCarrier(row: FilterableShipment): string {
   return code.includes("correos") || normalizeFilterText(row.service_type).includes("correos") ||
     /^\d{16}$/.test((row.carrier_tracking_number || "").trim()) || /^\d{16}$/.test((row.tracking_number || "").trim()) ? "correos" : code || "ctt"
 }
+export const shipmentCountry = (row: FilterableShipment): string =>
+  row.recipient_country?.trim().toUpperCase() || (/^\d{4}$/.test(row.recipient_zip4 || "") && /^\d{3}$/.test(row.recipient_zip3 || "") ? "PT" : "")
+/** "4800-123", "4800 123" and "4800123" are the same code. */
+export const postalKey = (value?: string | null) => normalizeFilterText(value).replace(/[^a-z0-9]/g, "")
 export function shipmentContext(row: FilterableShipment): string {
-  const country = row.recipient_country?.trim().toUpperCase() || (/^\d{4}$/.test(row.recipient_zip4 || "") && /^\d{3}$/.test(row.recipient_zip3 || "") ? "PT" : "")
+  const country = shipmentCountry(row)
   const postal = row.recipient_postal || row.recipient_zip4 || ""
   if (country === "PT") return /^9/.test(postal.trim()) ? "islands" : postal.trim() ? "mainland" : "unknown"
   return country === "ES" ? "spain" : country ? "international" : "unknown"
@@ -63,6 +75,11 @@ export function matchesShipmentListFilters(row: FilterableShipment, filters: Shi
   const isReturn = row.is_return === true || row.is_return === "true" || row.isReturn === true || row.isReturn === "true"
   if (filters.type && (isReturn ? "return" : "shipment") !== filters.type) return false
   if (filters.driver && (row.driver_id || row.driver_name || "__none__") !== filters.driver) return false
+  if (filters.country && shipmentCountry(row) !== filters.country) return false
+  // The start of the code is enough: "48" finds every 48xx.
+  if (filters.originPostal && !postalKey(`${row.sender_zip4 || ""}${row.sender_zip3 || ""}`).startsWith(postalKey(filters.originPostal))) return false
+  if (filters.destinationPostal && !postalKey(`${row.recipient_zip4 || ""}${row.recipient_zip3 || ""}` || row.recipient_postal).startsWith(postalKey(filters.destinationPostal))) return false
+  if (filters.extras && !filters.extras.split(",").every(key => row.extra_services?.includes(key))) return false
   if (filters.dateFrom || filters.dateTo) {
     const date = lisbonCalendarDate(filters.dateField === "pickup" ? row.picked_up_at : filters.dateField === "created" ? row.created_at : row.updated_at)
     if (!date || (filters.dateFrom && date < filters.dateFrom) || (filters.dateTo && date > filters.dateTo)) return false
@@ -77,7 +94,7 @@ export function matchesShipmentListFilters(row: FilterableShipment, filters: Shi
   }
   const query = normalizeFilterText(search)
   if (query && matchesPhone(query, [row.recipient_phone, row.sender_phone])) return true
-  return !query || [row.tracking_number, row.carrier_tracking_number, row.reference, row.sender_name, row.recipient_name, row.recipient_address, row.recipient_postal, row.service_type, label, row.sell_price]
+  return !query || [row.tracking_number, row.carrier_tracking_number, row.reference, row.sender_name, row.recipient_name, row.recipient_address, row.recipient_postal, row.service_type, label, row.sell_price, row.client_reference, row.observations]
     .some(value => normalizeFilterText(value).includes(query))
 }
 // Telefones: compara só dígitos e ignora o indicativo +351/00351, para "912 345 678" e "+351912345678" coincidirem.

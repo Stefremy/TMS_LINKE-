@@ -2,7 +2,8 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { createLoader } = require('./helpers/load-typescript.cjs')
 
-const { recipientStreet, recipientPlace, foreignCountries, clientExtraServices, hasHistoryFilters, EMPTY_HISTORY_FILTERS, shipmentEntry, legacyEntry, matchesHistoryFilters, historyFiltersError } = createLoader({})('lib/client-portal/shipment-history-filters.ts')
+const { recipientStreet, recipientPlace, foreignCountries, hasHistoryFilters, EMPTY_HISTORY_FILTERS, shipmentEntry, legacyEntry, matchesHistoryFilters, historyFiltersError } = createLoader({})('lib/client-portal/shipment-history-filters.ts')
+const { clientExtraServices } = createLoader({})('lib/services/shipments/shipment-extras.ts')
 const base = { id: 's', status: 'pendente', created_at: '2026-12-05T10:00:00Z', service_type: 'Linke Expresso 24H', recipient_country: 'PT', recipient_zip4: '4800', recipient_zip3: '123' }
 const hit = (row, filters) => matchesHistoryFilters(shipmentEntry({ ...base, ...row }, clientExtraServices({}).keyOf), { ...EMPTY_HISTORY_FILTERS, ...filters })
 const old = (row, filters) => matchesHistoryFilters(legacyEntry({ id: 'l', status: 'Delivered', shipped_at: '2025-01-10T10:00:00Z', ...row }), { ...EMPTY_HISTORY_FILTERS, ...filters })

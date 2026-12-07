@@ -23,7 +23,7 @@ import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { useClientScope } from "./ClientScope"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { ObservationsIcon } from "@/components/shipments/ObservationsIcon"
-import { DeliveryDate, IssueDate } from "@/components/shipments/ShipmentDates"
+import { DeliveryDate, IssueDate, PickupDate } from "@/components/shipments/ShipmentDates"
 import { CodIcon } from "@/components/shipments/CodIcon"
 import { LabelPrintIcon, withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
@@ -40,7 +40,8 @@ import { PageSizeSelect } from "./PageSizeSelect"
 import { getLegacyShipmentsAction } from "@/app/actions/legacy-shipments"
 import { isLegacy, LegacyCard, LegacyTableRow, type LegacyRow } from "./ClientLegacyShipments"
 import { ShipmentHistoryFilters } from "./ShipmentHistoryFilters"
-import { clientExtraServices, EMPTY_HISTORY_FILTERS, foreignCountries, hasHistoryFilters, legacyEntry, matchesHistoryFilters, recipientPlace, recipientStreet, shipmentEntry } from "@/lib/client-portal/shipment-history-filters"
+import { clientExtraServices } from "@/lib/services/shipments/shipment-extras"
+import { EMPTY_HISTORY_FILTERS, foreignCountries, hasHistoryFilters, legacyEntry, matchesHistoryFilters, recipientPlace, recipientStreet, shipmentEntry } from "@/lib/client-portal/shipment-history-filters"
 
 export function ClientShipmentsHistory() {
   const { client: currentClient, basePath } = useClientScope()
@@ -277,7 +278,7 @@ export function ClientShipmentsHistory() {
             <span>&gt;</span>
             <span className="text-[var(--accent)] font-bold">Histórico & Envios</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">Histórico de Envios & Rastreamento</h1>
+          <h1 className="text-xl sm:text-2xl font-black text-[var(--text-primary)] tracking-tight">Histórico de Envios</h1>
           <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
             Acompanhe o estado de entrega e comprovativos de receção de todas as guias emitidas.
           </p>
@@ -443,7 +444,7 @@ export function ClientShipmentsHistory() {
                     </div>
 
                     <CttCertificateStatus shipment={envio} busy={generatingManifest} onDownload={downloadSavedCertificate} />
-                    <div><ShipmentParcelWeight summary={envio.parcel_summary} /><DeliveryDate value={envio.delivered_at} /></div>
+                    <div><ShipmentParcelWeight summary={envio.parcel_summary} /><PickupDate value={envio.picked_up_at} /><DeliveryDate value={envio.delivered_at} /></div>
 
                     {/* Bottom Row: Value & Action Buttons */}
                     <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)] text-xs">
@@ -497,7 +498,7 @@ export function ClientShipmentsHistory() {
                   <th className="pb-3">Guia</th>
                   <th className="pb-3">Destinatário</th>
                   <th className="pb-3">Serviço</th>
-                  <th className="pb-3">Volumes / Entrega</th>
+                  <th className="pb-3">Remessa</th>
                   <th className="pb-3">Estado</th>
                   <th className="pb-3 text-right">Valor</th>
                   <th className="pb-3 text-center">Ações</th>
@@ -579,7 +580,7 @@ export function ClientShipmentsHistory() {
                     </td>
                     <td className="py-3">
                       <ShipmentParcelWeight summary={envio.parcel_summary} />
-                      <DeliveryDate value={envio.delivered_at} />
+                      <PickupDate value={envio.picked_up_at} /><DeliveryDate value={envio.delivered_at} />
                     </td>
                     <td className="py-3">
                       {(() => {

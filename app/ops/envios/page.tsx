@@ -8,6 +8,8 @@ import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions"
 import { getClientesAction } from "@/app/actions/clientes"
 import { EnviosClient } from "./components/EnviosClient"
 import { loadOnlineOrderLinks, onlineOrderBadges } from "@/lib/ecommerce/online-order-links"
+import { clientExtraServices } from "@/lib/services/shipments/shipment-extras"
+import { getClientSpecialFees } from "@/lib/pricing/calculate-shipment-quote"
 import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
 import { loadPriceAdjustmentTotals } from "@/lib/services/shipments/price-adjustment-totals"
 import { loadLabelPrints } from "@/lib/services/shipments/label-prints"
@@ -62,6 +64,9 @@ export default async function EnviosPage(props: { searchParams?: Promise<Record<
     loadPriceAdjustmentTotals(supabase, ctx.tenant_id, paginatedResult.data.map((s) => s.id)).catch(() => new Map()),
     loadLabelPrints(supabase, ctx.tenant_id, paginatedResult.data.map((s) => s.id)).catch(() => new Map()),
   ])
+
+  // Extras active on at least one client account.
+  const extraOptions = clientExtraServices({ pricing: { special_services_fees: clients.flatMap(c => getClientSpecialFees(c).filter(fee => fee.is_enabled)) } } as Parameters<typeof clientExtraServices>[0]).options
 
   // Map to the shape expected by EnviosClient (formerly mock data)
   const mappedEnvios = paginatedResult.data.map((s) => {
@@ -222,6 +227,7 @@ const mappedRecolhas = recolhas.map((r) => ({
         pageSize: paginatedResult.pageSize
       }}
       filterFacets={paginatedResult.facets}
+      extraOptions={extraOptions}
       initialFilters={filters}
       filterError={paginatedResult.filterError}
       initialSearch={search}

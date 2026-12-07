@@ -5,11 +5,14 @@ import { SHIPMENT_LIST_COLUMNS } from "./shipment-fetcher"
 import { isCorreosShipment, formatOrGenerateCttObjectId } from "./shipment-utils"
 import { loadShipmentPickupDates } from "./shipment-pickup-dates"
 import { loadShipmentParcelSummaries } from "./shipment-parcel-summaries"
+import { clientExtraServices, shipmentExtras } from "./shipment-extras"
 import { buildShipmentFilterFacets, EMPTY_SHIPMENT_FILTERS, matchesShipmentListFilters, shipmentFiltersError, type FilterableShipment, type ShipmentFilterFacets, type ShipmentListFilters } from "./shipment-list-filters"
 
 type ListRow = ShipmentRecord & { tenant_id: string }
 type Metadata = Pick<FilterableShipment, "recipient_country" | "recipient_postal" | "is_return" | "isReturn" | "driver_id" | "driver_name">
 type MetadataRow = Metadata & { shipment_id: string }
+type DetailsRow = MetadataRow & Pick<ShipmentRecord, "client_id" | "observations" | "client_reference" | "special_fees_description" | "cod_value" | "cod_amount" | "is_cod">
+const { keyOf } = clientExtraServices({})
 
 /** Filter before pagination; read native scalar columns and projected metadata, never label blobs. */
 export async function loadFilteredShipmentPage(options: { page?: number; pageSize?: number; filters?: ShipmentListFilters; search?: string; status?: string } = {}) {
@@ -50,7 +53,8 @@ export async function loadFilteredShipmentPage(options: { page?: number; pageSiz
       rows.push(...(data || []) as ListRow[])
       if (!data || data.length < 1000) break
     }
-    await attachMetadata(db, ctx.tenant_id, rows)
+    if (!options.search?.trim() && !filters.extras) await attachMetadata(db, ctx.tenant_id, rows)
+    else await attachDetails(db, ctx.tenant_id, rows, Boolean(filters.extras))
     facets = buildShipmentFilterFacets(rows)
     let candidates = rows.filter(row => matchesShipmentListFilters(row, { ...filters, dateFrom: "", dateTo: "" }, options.search, options.status))
     if (needsPickupDates) {
@@ -95,6 +99,29 @@ async function attachMetadata(db: DbClient, tenantId: string, rows: ListRow[]) {
     for (const row of batch) {
       Object.assign(row, Object.fromEntries(Object.entries(snapshots.get(row.id) || {})
         .filter(([key, value]) => key !== "shipment_id" && value !== undefined && value !== null)))
+    }
+  }
+}
+
+/** attachMetadata plus what only the search and the extras filter need, in the same single read per shipment. */
+async function attachDetails(db: DbClient, tenantId: string, rows: ListRow[], extrasRequired: boolean) {
+  for (let start = 0; start < rows.length; start += 200) {
+    const batch = rows.slice(start, start + 200)
+    const { data, error } = await db.rpc("shipment_list_details", { p_tenant: tenantId, p_ids: batch.map(row => row.id) })
+    if (error) {
+      // Without the extras the filter would give a wrong list; a plain search still works without observações.
+      if (extrasRequired) throw new Error("Não foi possível carregar os serviços extra dos envios.")
+      console.warn("shipment_list_details:", error.message)
+      return attachMetadata(db, tenantId, rows)
+    }
+    const snapshots = new Map(((data || []) as DetailsRow[]).map(item => [item.shipment_id, item]))
+    for (const row of batch) {
+      const snapshot = snapshots.get(row.id)
+      // A snapshot of another client must never describe this shipment.
+      if (!snapshot || (snapshot.client_id && snapshot.client_id !== row.client_id)) continue
+      const { recipient_country, recipient_postal, is_return, isReturn, driver_id, driver_name, observations, client_reference } = snapshot
+      Object.assign(row, Object.fromEntries(Object.entries({ recipient_country, recipient_postal, is_return, isReturn, driver_id, driver_name, observations, client_reference })
+        .filter(([, value]) => value !== undefined && value !== null)), { extra_services: shipmentExtras(snapshot, keyOf) })
     }
   }
 }

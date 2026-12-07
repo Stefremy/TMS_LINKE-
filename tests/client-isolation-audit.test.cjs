@@ -707,6 +707,7 @@ for (const billingType of ['conta_corrente', 'pay_as_you_go']) {
     h.mocks['@/app/actions/clientes'].getClientesAction = id => read('profile', id)
     const walletCalls=[]
     h.db.client.rpc=async(name,args)=>{
+      if(name==='shipment_list_details')return{data:[],error:null}
       walletCalls.push({name,args})
       assert.equal(name,'client_wallet_snapshot');assert.deepEqual(args,{p_tenant:TENANT,p_client:A})
       return{data:{credit:100,spent:30,reserved:0,balance:70},error:null}

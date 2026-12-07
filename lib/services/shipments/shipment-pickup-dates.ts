@@ -12,10 +12,14 @@ export function confirmedPickupTimestamp(event: PickupEvent): string | null {
   return confirmed ? new Date(timestamp).toISOString() : null
 }
 
-/** One batched read for the authorized page; no carrier requests or per-shipment lookups. */
-export async function loadShipmentPickupDates(db: SupabaseClient, tenant: string, shipmentIds: string[]) {
+/** Batched reads for the authorized page (200 ids fit in one request URL); no carrier requests or per-shipment lookups. */
+export async function loadShipmentPickupDates(db: SupabaseClient, tenant: string, shipmentIds: string[]): Promise<Map<string, string>> {
   const dates = new Map<string, string>()
   if (!tenant || !shipmentIds.length) return dates
+  if (shipmentIds.length > 200) {
+    const [first, rest] = await Promise.all([loadShipmentPickupDates(db, tenant, shipmentIds.slice(0, 200)), loadShipmentPickupDates(db, tenant, shipmentIds.slice(200))])
+    return new Map([...first, ...rest])
+  }
   const allowed = new Set(shipmentIds)
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await db.from('tracking_events').select('shipment_id,event_code,description,timestamp')

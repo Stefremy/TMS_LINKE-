@@ -58,7 +58,7 @@ import { useClientScope } from "./ClientScope"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { ObservationsIcon } from "@/components/shipments/ObservationsIcon"
-import { DeliveryDate, IssueDate } from "@/components/shipments/ShipmentDates"
+import { DeliveryDate, IssueDate, PickupDate } from "@/components/shipments/ShipmentDates"
 import { CodIcon } from "@/components/shipments/CodIcon"
 import { LabelPrintIcon, withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
@@ -940,7 +940,7 @@ export function ClientDashboard() {
                     </div>
 
                     {hasCttClosure(shipment) && <span className="mt-1 inline-flex w-fit items-center gap-1 rounded border border-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]"><FileCheck2 className="w-3 h-3" />Certificado Gerado</span>}
-                    <div><ShipmentParcelWeight summary={shipment.parcel_summary} /><DeliveryDate value={shipment.delivered_at} /></div>
+                    <div><ShipmentParcelWeight summary={shipment.parcel_summary} /><PickupDate value={shipment.picked_up_at} /><DeliveryDate value={shipment.delivered_at} /></div>
 
                     {/* Bottom Row: Date, Price & Quick Actions */}
                     <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]/60 text-xs">
@@ -1035,7 +1035,7 @@ export function ClientDashboard() {
                   <th className="py-3.5 px-5">Guia / Rastreio</th>
                   <th className="py-3.5 px-5">Serviço / Operador</th>
                   <th className="py-3.5 px-5">Destinatário & Destino</th>
-                  <th className="py-3.5 px-5">Volumes / Entrega</th>
+                  <th className="py-3.5 px-5">Remessa</th>
                   <th className="py-3.5 px-5">Valor <span className="normal-case font-medium text-[10px]">s/ IVA</span></th>
                   <th className="py-3.5 px-5">Estado</th>
                   <th className="py-3.5 px-5 text-right">Ações</th>
@@ -1130,10 +1130,10 @@ export function ClientDashboard() {
                         </div>
                       </td>
 
-                      {/* Volumes, peso e data de entrega */}
+                      {/* Remessa: volumes, peso, recolha e entrega */}
                       <td className="py-4 px-5">
                         <ShipmentParcelWeight summary={shipment.parcel_summary} />
-                        <DeliveryDate value={shipment.delivered_at} />
+                        <PickupDate value={shipment.picked_up_at} /><DeliveryDate value={shipment.delivered_at} />
                       </td>
 
                       {/* Valor */}
