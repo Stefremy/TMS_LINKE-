@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
+import { PageSpeed } from '@/components/PageSpeed'
 import { ThemeProvider } from '@/components/theme/ThemeProvider'
 import './globals.css'
 
@@ -43,7 +44,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt" data-tms-theme="linke" className={`${GeistSans.variable} ${GeistMono.variable}`}>
-      <body className="font-sans"><ThemeProvider>{children}</ThemeProvider></body>
+      <body className="font-sans"><ThemeProvider>{children}</ThemeProvider><PageSpeed /></body>
     </html>
   )
 }
