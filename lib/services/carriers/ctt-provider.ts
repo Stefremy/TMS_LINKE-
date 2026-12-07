@@ -7,7 +7,7 @@ import { getCttShipmentLabels } from '../ctt/shipment-label'
 import { combineCarrierLabels } from '../shipments/label-bundle'
 import { isCodDestinationAvailable } from '@/lib/pricing/cod-destination-rates'
 import { getCttRecipientContactError } from '../ctt/recipient-contact'
-import { cttParcelObservations, validateParcelDimensions } from '../shipments/parcel-dimensions'
+import { validateParcelDimensions } from '../shipments/parcel-dimensions'
 
 export class CttProvider implements CarrierProvider {
   private creds!: CTTConnectionCredentials
@@ -69,7 +69,7 @@ export class CttProvider implements CarrierProvider {
         ClientReference: input.reference || "LNK_GEN",
         Weight: Math.round((input.weightKg || 1) * 1000), // CTT expects grams
         Quantity: input.volumes || 1,
-        Observations: input.observations,
+        Observations: input.observations?.trim().slice(0, 50).trimEnd(), // CTT field limit
         IsDevolution: input.isReturn
       }
 
@@ -89,13 +89,6 @@ export class CttProvider implements CarrierProvider {
         }
       } else if (input.codValue && input.codValue > 0) {
         shipmentData.DeclaredValue = input.codValue
-      }
-
-      if (input.dimensionsCm) {
-        // CustomsData is a customs declaration, not a general measurement field.
-        // Some destinations (including BE) explicitly prohibit that block.
-        try { shipmentData.Observations = cttParcelObservations(input.dimensionsCm, input.observations) }
-        catch (error) { return { success: false, confirmedRejection: true, error: error instanceof Error ? error.message : "Dimensões inválidas." } }
       }
 
       const CTT_SPECIAL_SERVICES_MAP: Record<string, string> = {

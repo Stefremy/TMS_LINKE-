@@ -288,16 +288,16 @@ test('international content value is separate from COD, including zero-valued do
   assert.equal(docs.shipment.ExportType, 'TemporaryExhibition')
 })
 
-for(const autoClose of [false,true]) test(`Belgium CTT ${autoClose ? 'CompleteShipment' : 'CreateShipment'} sends dimensions without a prohibited CustomsData block`,async()=>{
+for(const autoClose of [false,true]) test(`Belgium CTT ${autoClose ? 'CompleteShipment' : 'CreateShipment'} sends neither dimensions in observations nor a prohibited CustomsData block`,async()=>{
  const {shipment,xml}=await harness().send({country:'BE',city:'Bruxelles',zip:'1000',phone:'32470123456',email:undefined},{
   subProduct:'ENCF008.02',autoClose,weightKg:1.5,dimensionsCm:{length:30.5,width:20,height:10.2},
  })
  assert.equal(shipment.Weight,'1500')
  assert.equal(shipment.Quantity,'1')
  assert.equal(shipment.CustomsData,undefined)
- assert.equal(shipment.Observations,'30.5x20x10.2cm')
+ assert.equal(shipment.Observations,undefined)
  assert.equal(shipment.DeclaredValue,'25.5');assert.equal(shipment.ExportType,'Permanent');assert.equal(shipment.UPUCode,'Goods')
- assert.deepEqual(Object.keys(shipment),['ClientReference','DeclaredValue','ExportType','IsDevolution','Observations','Quantity','UPUCode','Weight'])
+ assert.deepEqual(Object.keys(shipment),['ClientReference','DeclaredValue','ExportType','IsDevolution','Quantity','UPUCode','Weight'])
  assert.doesNotMatch(xml,/<mod:CustomsData>|<mod:CustomsItemsData>|<mod:NonDeliveryCase>|<mod:HarmonizedCode>/)
 })
 
@@ -309,8 +309,7 @@ for(const [country,zip] of [['BE','1000'],['FR','75001'],['DE','10115'],['NL','1
    assert.equal(h.calls.length,1)
    assert.equal(shipment.Weight,'1500');assert.equal(shipment.Quantity,'2')
    assert.equal(shipment.CustomsData,undefined)
-   assert.match(shipment.Observations,/Entregar na receção/)
-   assert.match(shipment.Observations,/^30\.5x20x10\.2cm(?: \| |$)/)
+   assert.equal(shipment.Observations,'Entregar na receção')
    assert.ok(shipment.Observations.length<=50)
    assert.doesNotMatch(xml,/<mod:CustomsData>/)
   })
@@ -326,34 +325,30 @@ test('legacy calls without dimensions do not create an empty customs declaration
 test('domestic parcel dimensions do not introduce an international customs block',async()=>{
  const {shipment}=await harness().send({country:'PT',zip:'4800-019'},{dimensionsCm:{length:30.5,width:20,height:10},cttExportDetails:undefined})
  assert.equal(shipment.CustomsData,undefined)
- assert.equal(shipment.Observations,'30.5x20x10cm')
+ assert.equal(shipment.Observations,undefined)
 })
 
 for(const subProduct of ['EMSF056.01','EMSF057.01','ENCF008.01']) for(const autoClose of [false,true]){
- test(`national CTT ${subProduct} ${autoClose?'Complete':'Create'} retains weight, decimals and dimensions in supported label observations`,async()=>{
+ test(`national CTT ${subProduct} ${autoClose?'Complete':'Create'} retains weight and only the sender's note in label observations`,async()=>{
   const {shipment}=await harness().send({country:'PT',zip:'4800-019'},{subProduct,autoClose,weightKg:1.5,volumes:2,
    observations:'Entregar na receção',dimensionsCm:{length:30.5,width:20,height:10.2},cttExportDetails:undefined})
   assert.equal(shipment.Weight,'1500');assert.equal(shipment.Quantity,'2')
-  assert.match(shipment.Observations,/^30\.5x20x10\.2cm(?: \| |$)/)
-  assert.match(shipment.Observations,/Entregar na receção/)
+  assert.equal(shipment.Observations,'Entregar na receção')
   assert.ok(shipment.Observations.length<=50)
   assert.equal(shipment.CustomsData,undefined);assert.equal(shipment.ExportType,undefined)
  })
 }
-test('long national CTT observations never truncate declared dimensions or exceed the carrier field limit',async()=>{
+test('long CTT observations never exceed the carrier field limit',async()=>{
  const {shipment}=await harness().send({country:'PT',zip:'4800-019'},{observations:'Nota longa '.repeat(20),
   dimensionsCm:{length:30.5,width:20.25,height:10.2},cttExportDetails:undefined})
  assert.ok(shipment.Observations.length<=50)
- assert.match(shipment.Observations,/^30\.5x20\.25x10\.2cm(?: \| |$)/)
+ assert.equal(shipment.Observations,'Nota longa '.repeat(20).slice(0,50).trimEnd())
 })
 
-for(const country of ['PT','BE']) test(`${country}: all three dimensions precede notes and fit the reported label cutoff without the verbose prefix`,async()=>{
- const {shipment}=await harness().send({country,zip:country==='PT'?'4800-019':'1000'},
-  {dimensionsCm:{length:13,width:11,height:7.5},observations:'Nota de entrega '.repeat(10)})
- assert.ok(shipment.Observations.startsWith('13x11x7.5cm | '))
- assert.ok(shipment.Observations.slice(0,15).includes('13x11x7.5cm'))
- assert.ok(shipment.Observations.length<=50)
- assert.doesNotMatch(shipment.Observations,/Dim\(cm\):/)
+for(const [country,zip] of [['PT','9000-001'],['PT','9500-001'],['BE','1000']]) test(`${country} ${zip}: observations carry only the sender's note, never dimensions`,async()=>{
+ const {shipment}=await harness().send({country,zip},
+  {dimensionsCm:{length:13,width:11,height:7.5},observations:'Nota de entrega'})
+ assert.equal(shipment.Observations,'Nota de entrega')
  assert.equal(shipment.CustomsData,undefined)
 })
 
@@ -361,7 +356,7 @@ test('multiple parcels retain total shipment weight without inventing per-parcel
  const {shipment}=await harness().send({country:'BE',zip:'1000'},{weightKg:3.25,volumes:2,dimensionsCm:{length:35,width:25,height:15}})
  assert.equal(shipment.Weight,'3250');assert.equal(shipment.Quantity,'2')
  assert.equal(shipment.CustomsData,undefined)
- assert.equal(shipment.Observations,'35x25x15cm')
+ assert.equal(shipment.Observations,undefined)
 })
 
 test('invalid supplied international dimensions are refused before requesting a carrier label',async()=>{

@@ -79,8 +79,7 @@ for(const destination of destinations){
       assert.equal(receiver.PTZipCode3,undefined);assert.equal(receiver.PTZipCode4,undefined)
       assert.equal(shipment.Weight,String(Math.round(profile.weightKg*1000)))
       assert.equal(shipment.Quantity,String(profile.volumes))
-      const {length,width,height}=profile.dimensionsCm
-      assert.ok(shipment.Observations.startsWith(`${length}x${width}x${height}cm`))
+      assert.equal(shipment.Observations,'TESTE — NÃO EXPEDIR')
       assert.ok(shipment.Observations.length<=50)
       assert.equal(shipment.CustomsData,undefined)
       assert.equal(shipment.DeclaredValue,'25.5')
