@@ -3,10 +3,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOpsCodClients, type OpsCodClient } from './ops-cod-data'
 import { loadCodDeclarations } from './cod-declarations'
 import { codSettlementFromItem } from './client-cod-data'
+import { billingDay } from '@/lib/billing/statistics'
+import { loadShipmentDeliveryDates } from '@/lib/services/shipments/shipment-delivery-dates'
 import { applyCodPayoutRecords, buildClientCodRows, clientCodReceivable, deliveredClientCodRows, type CodPayoutBox, type CodSettlement, type CodShipment, type ClientCodRow } from './client-cod'
 import { parseCodPayoutBox, payoutBoxId } from './client-cod-payout'
 
-export interface OpsCodWorkflowRow extends ClientCodRow { clientId:string; clientName:string; clientCode:string; delivered:boolean; requested:boolean }
+export interface OpsCodWorkflowRow extends ClientCodRow { clientId:string; clientName:string; clientCode:string; delivered:boolean; requested:boolean; deliveredDate:string|null }
 export interface OpsCodWorkflowRequest { id:string; clientId:string; clientName:string; clientCode:string; createdAt:string; amountCents:number; tracking:string[]; shipmentIds:string[]; state:'requested'|'paid'|'review'; paidAt?:string; paymentRef?:string }
 export interface OpsCodWorkflowClient extends OpsCodClient { availableCents:number; pendingCents:number; paidCents:number; availableIds:string[] }
 export interface OpsCodMissingGuide { tracking:string; amountCents:number; filename:string; lineNumber:number; reason?:string; clientId?:string; shipmentId?:string }
@@ -72,6 +74,7 @@ export async function loadOpsCodWorkflow(db:SupabaseClient,tenant:string):Promis
     }
     if(data.length<1000) break
   }
+  const deliveryDates=await loadShipmentDeliveryDates(db,tenant,shipments).catch(()=>new Map<string,string>())
   const result:OpsCodWorkflowData={rows:[],clients:[],requests:[],missing}
   const grouped=new Map<string,CodShipment[]>()
   for(const s of shipments){const items=grouped.get(s.client_id)||[];items.push(s);grouped.set(s.client_id,items)}
@@ -79,7 +82,7 @@ export async function loadOpsCodWorkflow(db:SupabaseClient,tenant:string):Promis
     const overview={clientId:client.id,rows:buildClientCodRows(grouped.get(client.id)||[],settlements.get(client.id)||[]),updatedAt:new Date().toISOString()},box=boxes.get(client.id)||null
     const rows=applyCodPayoutRecords(overview,box).rows,payout=clientCodReceivable(overview,box),delivered=new Set(deliveredClientCodRows(rows).map(r=>r.id)),claimed=new Set(box?.requests.flatMap(r=>r.shipmentIds)||[])
     result.clients.push({...client,availableCents:payout.availableCents,pendingCents:payout.pendingCents,paidCents:rows.filter(r=>r.state==='paid').reduce((sum,r)=>sum+(r.requestedCents||0),0),availableIds:payout.eligible.map(r=>r.id)})
-    result.rows.push(...rows.map(r=>({...r,clientId:client.id,clientName:client.name,clientCode:client.code,delivered:delivered.has(r.id),requested:claimed.has(r.id)})))
+    result.rows.push(...rows.map(r=>({...r,clientId:client.id,clientName:client.name,clientCode:client.code,delivered:delivered.has(r.id),requested:claimed.has(r.id),deliveredDate:deliveryDates.has(r.id)?billingDay(deliveryDates.get(r.id)!):null})))
     result.requests.push(...payout.history.map(r=>({...r,clientId:client.id,clientName:client.name,clientCode:client.code,tracking:r.shipmentIds.map(id=>rows.find(row=>row.id===id)?.tracking||id)})))
   }
   // A mapped review is already shown as a shipment row; keep other import exceptions in the separate list.
