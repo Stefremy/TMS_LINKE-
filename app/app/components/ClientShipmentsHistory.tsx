@@ -25,6 +25,7 @@ import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { ObservationsIcon } from "@/components/shipments/ObservationsIcon"
 import { DeliveryDate, IssueDate, PickupDate } from "@/components/shipments/ShipmentDates"
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { HandlingIcons } from "@/components/shipments/HandlingIcons"
 import { LabelPrintIcon, withLabelPrint } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { useOnlineOrderBadges } from "./useOnlineOrderBadges"
@@ -40,7 +41,7 @@ import { PageSizeSelect } from "./PageSizeSelect"
 import { getLegacyShipmentsAction } from "@/app/actions/legacy-shipments"
 import { isLegacy, LegacyCard, LegacyTableRow, type LegacyRow } from "./ClientLegacyShipments"
 import { ShipmentHistoryFilters } from "./ShipmentHistoryFilters"
-import { clientExtraServices } from "@/lib/services/shipments/shipment-extras"
+import { clientExtraServices, shipmentExtras } from "@/lib/services/shipments/shipment-extras"
 import { EMPTY_HISTORY_FILTERS, foreignCountries, hasHistoryFilters, legacyEntry, matchesHistoryFilters, recipientPlace, recipientStreet, shipmentEntry } from "@/lib/client-portal/shipment-history-filters"
 
 export function ClientShipmentsHistory() {
@@ -402,6 +403,7 @@ export function ClientShipmentsHistory() {
                             <span className="truncate">{primaryDisplay}</span>
                             <OnlineOrderIcon order={onlineOrderFor(envio)} />
                             <CodIcon shipment={envio} />
+                            <HandlingIcons extras={shipmentExtras(envio, extraServices.keyOf)} />
                             <LabelPrintIcon shipment={envio} />
                           </button>
                           <ObservationsIcon observations={envio.observations} />
@@ -542,6 +544,7 @@ export function ClientShipmentsHistory() {
                                 <span>{primaryDisplay}</span>
                                 <OnlineOrderIcon order={onlineOrderFor(envio)} />
                                 <CodIcon shipment={envio} />
+                            <HandlingIcons extras={shipmentExtras(envio, extraServices.keyOf)} />
                                 <LabelPrintIcon shipment={envio} />
                               </button>
                               <ObservationsIcon observations={envio.observations} />

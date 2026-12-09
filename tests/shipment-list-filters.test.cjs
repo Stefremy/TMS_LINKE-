@@ -170,3 +170,11 @@ test('a CTT parcel waiting at a Ponto CTT (EMW) is listed under PUDO, not Em Tr�
  assert.equal(match({...row,status:'entregue',ops_substatus:'emw'},empty,'','PUDO'),false)
  assert.equal(match({...row,ops_substatus:'emj'},empty,'','PUDO'),false)
 })
+
+test('the default Ops page carries Frágil and Back so the list can show their icons',async()=>{
+ const fees=JSON.stringify([{name:'Fragil (Tratamento Diferenciado Frágil)',amount:1.5},{name:'Back (Devolução ao Remetente)',amount:0.5}])
+ const h=harness({rows:[native('a'),native('b')],snapshots:[snapshot('a',{client_id:CLIENT,special_fees_description:fees}),snapshot('b',{client_id:CLIENT})]})
+ const result=await h.load({})
+ assert.deepEqual(result.data.find(s=>s.id==='a').extra_services.sort(),['back','fragil'])
+ assert.deepEqual(result.data.find(s=>s.id==='b').extra_services,[])
+})

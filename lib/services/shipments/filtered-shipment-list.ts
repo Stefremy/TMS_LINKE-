@@ -69,6 +69,8 @@ export async function loadFilteredShipmentPage(options: { page?: number; pageSiz
     page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)))
     selected = filtered.slice((page - 1) * pageSize, page * pageSize)
   }
+  // The Frágil/Back icons need the extras of the shown page; the light paths skip them.
+  if (selected.some(row => row.extra_services === undefined)) await attachDetails(db, ctx.tenant_id, selected, false)
   const totalPages = Math.ceil(total / pageSize)
   const [pickup, parcels] = await Promise.allSettled([
     needsPickupDates ? Promise.resolve(pickupDates) : loadShipmentPickupDates(db, ctx.tenant_id, selected.map(row => row.id)),

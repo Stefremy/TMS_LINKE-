@@ -42,6 +42,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { OnlineOrderIcon } from "@/components/shipments/OnlineOrderIcon"
 import { CodIcon } from "@/components/shipments/CodIcon"
+import { HandlingIcons } from "@/components/shipments/HandlingIcons"
 import { LabelPrintIcon } from "@/components/shipments/LabelPrintIcon"
 import { PriceAdjustmentChip } from "@/components/shipments/PriceAdjustmentChip"
 import { CountryFlag } from "@/components/shipments/CountryFlag"
@@ -530,6 +531,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                         </button>
                         <OnlineOrderIcon order={envio.onlineOrder} />
                         <CodIcon shipment={envio.rawShipment} />
+                    <HandlingIcons extras={envio.rawShipment?.extra_services} />
                         <ObservationsIcon observations={envio.rawShipment?.observations} />
                         <LabelPrintIcon shipment={envio.rawShipment} staffView />
                         <span className="px-1.5 py-0.2 bg-[var(--accent)] text-white text-[8px] font-bold rounded uppercase">
@@ -689,6 +691,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                     </button>
                     <OnlineOrderIcon order={envio.onlineOrder} />
                     <CodIcon shipment={envio.rawShipment} />
+                    <HandlingIcons extras={envio.rawShipment?.extra_services} />
                     <ObservationsIcon observations={envio.rawShipment?.observations} />
                     </div>
                     <span className="text-[var(--text-tertiary)] text-[12px]">{envio.trk?.date}</span>

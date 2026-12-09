@@ -16,6 +16,8 @@ export interface PostalLookupInfo {
 export function usePostalCodeLookup(options?: {
   country?: string
   onFound?: (info: PostalLookupInfo) => void
+  /** false: typing only formats the code; the lookup runs when `search` is called (e.g. from a button). */
+  auto?: boolean
 }) {
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<"idle" | "loading" | "valid" | "invalid">("idle")
@@ -30,7 +32,7 @@ export function usePostalCodeLookup(options?: {
     onFoundRef.current = options?.onFound
   }, [country, options?.onFound])
 
-  const lookup = useCallback((raw: string, countryOverride?: string) => {
+  const lookup = useCallback((raw: string, countryOverride?: string, force = false) => {
     const requestVersion = ++requestVersionRef.current
     const currentCountry = (countryOverride || country).toUpperCase()
     let val = raw.trim()
@@ -59,7 +61,7 @@ export function usePostalCodeLookup(options?: {
 
     const shouldQuery = (isPT && cleanDigits.length === 7) || (!isPT && internationalPostalQuery(val, currentCountry) !== null)
 
-    if (!shouldQuery) {
+    if (!shouldQuery || (options?.auto === false && !force)) {
       setStatus("idle")
       setInfo(null)
       return val
@@ -87,10 +89,10 @@ export function usePostalCodeLookup(options?: {
       } finally {
         if (requestVersion === requestVersionRef.current) setLoading(false)
       }
-    }, 350)
+    }, force ? 0 : 350)
 
     return val
-  }, [country])
+  }, [country, options?.auto])
 
   const reset = useCallback(() => {
     requestVersionRef.current++
@@ -106,8 +108,11 @@ export function usePostalCodeLookup(options?: {
   }, [])
   useEffect(() => cancelPending, [country, cancelPending])
 
+  const search = useCallback((raw: string, countryOverride?: string) => lookup(raw, countryOverride, true), [lookup])
+
   return {
     lookup,
+    search,
     loading,
     status,
     info,
