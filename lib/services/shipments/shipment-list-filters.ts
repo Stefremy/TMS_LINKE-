@@ -26,7 +26,7 @@ export type FilterableShipment = {
   tracking_number?: string | null; reference?: string | null; sender_name?: string; recipient_name?: string
   recipient_address?: string; recipient_country?: string; recipient_postal?: string
   recipient_phone?: string | null; sender_phone?: string | null
-  recipient_zip4?: string; recipient_zip3?: string; status?: string; sell_price?: number | string
+  recipient_zip4?: string; recipient_zip3?: string; status?: string; ops_substatus?: string | null; sell_price?: number | string
   is_return?: boolean | string; isReturn?: boolean | string; driver_id?: string; driver_name?: string
   sender_zip4?: string; sender_zip3?: string; observations?: string | null; client_reference?: string | null; extra_services?: string[]
 }
@@ -85,7 +85,7 @@ export function matchesShipmentListFilters(row: FilterableShipment, filters: Shi
     if (!date || (filters.dateFrom && date < filters.dateFrom) || (filters.dateTo && date > filters.dateTo)) return false
   }
   const rawStatus = ["entrada_rede", "recolhido"].includes(row.status || "") ? "em_transito" : row.status
-  const label = getShipmentStatusConfig(rawStatus).label
+  const label = getShipmentStatusConfig(rawStatus, row.ops_substatus).label
   const statusKey = normalizeFilterText(status).replace(/[_-]+/g, " ")
   if (statusKey && statusKey !== "todos") {
     const target = ["pendente", "pendentes"].includes(statusKey) ? "aguarda entrada" : statusKey === "incidencias" ? "incidencia" : ["cancelado", "cancelados"].includes(statusKey) ? "anulado" : statusKey

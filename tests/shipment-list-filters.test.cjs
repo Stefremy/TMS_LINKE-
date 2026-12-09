@@ -160,3 +160,13 @@ test('pickup dates of a long list are read in requests of at most 200 shipments'
  assert.deepEqual([...(await loadShipmentPickupDates(db.client,TENANT,ids)).keys()],['s0','s449'])
  assert.deepEqual(db.queries.map(q=>q.filters.find(f=>f.field==='shipment_id').value.length).sort(),[200,200,50])
 })
+
+test('a CTT parcel waiting at a Ponto CTT (EMW) is listed under PUDO, not Em Trânsito',()=>{
+ for(const sub of ['emw','chegada à estação de depósito (ponto ctt monte da caparica i)']){
+  const atPoint={...row,status:'entrada_rede',ops_substatus:sub}
+  assert.equal(match(atPoint,empty,'','PUDO'),true)
+  assert.equal(match(atPoint,empty,'','Em Trânsito'),false)
+ }
+ assert.equal(match({...row,status:'entregue',ops_substatus:'emw'},empty,'','PUDO'),false)
+ assert.equal(match({...row,ops_substatus:'emj'},empty,'','PUDO'),false)
+})

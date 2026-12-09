@@ -70,7 +70,7 @@ export default async function EnviosPage(props: { searchParams?: Promise<Record<
 
   // Map to the shape expected by EnviosClient (formerly mock data)
   const mappedEnvios = paginatedResult.data.map((s) => {
-    const statusCfg = getShipmentStatusConfig(s.status)
+    const statusCfg = getShipmentStatusConfig(s.status, s.ops_substatus)
     const isCorreos = s.carrier_code === "correos" || 
                       s.carrier_code === "correos_express" ||
                       (typeof s.service_type === "string" && s.service_type.toLowerCase().includes("correos")) ||

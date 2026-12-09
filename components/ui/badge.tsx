@@ -1,7 +1,7 @@
 import * as React from "react"
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLDivElement> {
-  variant?: 'default' | 'success' | 'warning' | 'danger' | 'neutral' | 'info' | 'purple'
+  variant?: 'default' | 'success' | 'warning' | 'danger' | 'neutral' | 'info' | 'purple' | 'lime'
 }
 
 export function Badge({ className = '', variant = 'default', children, ...props }: BadgeProps) {
@@ -19,6 +19,9 @@ export function Badge({ className = '', variant = 'default', children, ...props 
       break
     case 'purple':
       variantStyles = 'bg-violet-50 text-violet-900 border-violet-200/80 font-medium'
+      break
+    case 'lime':
+      variantStyles = 'bg-lime-50 text-lime-900 border-lime-200/80 font-medium'
       break
     case 'danger':
       variantStyles = 'bg-rose-50 text-rose-900 border-rose-200/80 font-medium'

@@ -130,7 +130,7 @@ async function attachDetails(db: DbClient, tenantId: string, rows: ListRow[], ex
 async function loadLightRows(db: DbClient, tenantId: string) {
   const rows: (FilterableShipment & { id: string })[] = []
   for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await db.from("shipments").select("id, status, service_type, carrier_code, tracking_number, carrier_tracking_number")
+    const { data, error } = await db.from("shipments").select("id, status, ops_substatus, service_type, carrier_code, tracking_number, carrier_tracking_number")
       .eq("tenant_id", tenantId).order("created_at", { ascending: false }).order("id").range(offset, offset + 999)
     if (error) throw new Error("Não foi possível carregar os envios para aplicar os filtros.")
     rows.push(...(data || []))

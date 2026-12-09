@@ -155,7 +155,7 @@ export function ShipmentLateralDrawer({
   const rawStatus = typeof shipment.status === "string" 
     ? shipment.status 
     : (shipment.status?.raw || shipment.rawShipment?.status || "pendente")
-  const statusCfg = getShipmentStatusConfig(rawStatus) || { label: "Pendente", color: "bg-slate-100 text-slate-700" }
+  const statusCfg = getShipmentStatusConfig(rawStatus, shipment.ops_substatus ?? shipment.rawShipment?.ops_substatus ?? (typeof shipment.status === "object" ? shipment.status?.subCode : undefined)) || { label: "Pendente", color: "bg-slate-100 text-slate-700" }
   const carrierName = isCorreos ? "Correos Express" : (shipment.carrier_name || shipment.trk?.carrierName || "CTT Expresso Portugal")
 
   // Safe Date Formatter

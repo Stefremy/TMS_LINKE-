@@ -8,6 +8,8 @@ export function getMutedShipmentBadgeClass(variant: string) {
       return "!bg-[#315D82] !text-white !border-[#274C6A]"
     case "purple":
       return "!bg-[#477D98] !text-white !border-[#39677F]"
+    case "lime":
+      return "!bg-[#65A30D] !text-white !border-[#4D7C0F]"
     case "danger":
       return "!bg-[#B04740] !text-white !border-[#963B35]"
     case "neutral":

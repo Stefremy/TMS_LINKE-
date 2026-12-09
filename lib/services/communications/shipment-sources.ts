@@ -559,7 +559,7 @@ export async function fetchNativeTmsShipmentsByType(
 
     if (type === "pudo") {
       queryBuilder = queryBuilder.or(
-        "ops_substatus.ilike.%pickup%,ops_substatus.ilike.%pudo%,ops_substatus.ilike.%ponto%,ops_substatus.ilike.%levantamento%,service_type.ilike.%pickup%,service_type.ilike.%pudo%"
+        "ops_substatus.eq.emw,ops_substatus.ilike.%dep_sito%,ops_substatus.ilike.%pickup%,ops_substatus.ilike.%pudo%,ops_substatus.ilike.%ponto%,ops_substatus.ilike.%levantamento%,service_type.ilike.%pickup%,service_type.ilike.%pudo%"
       )
     } else {
       const targetStatus = NATIVE_STATUS_BY_TYPE[type]

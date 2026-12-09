@@ -2,7 +2,7 @@ export interface StatusConfig {
   label: string
   color: string
   dotColor: string
-  badgeVariant: 'default' | 'success' | 'warning' | 'danger' | 'neutral' | 'info' | 'purple'
+  badgeVariant: 'default' | 'success' | 'warning' | 'danger' | 'neutral' | 'info' | 'purple' | 'lime'
 }
 
 const DELIVERED_STATUSES = ["entregue", "entregue_pudo", "entregue_em_pudo"]
@@ -11,10 +11,25 @@ export function isDeliveredStatus(rawStatus: unknown): boolean {
   return DELIVERED_STATUSES.includes(String(rawStatus || "").toLowerCase().replace(/[\s-]+/g, "_"))
 }
 
-export function getShipmentStatusConfig(rawStatus: unknown): StatusConfig {
+/** CTT event EMW "Chegada à Estação de Depósito": the parcel waits for collection at a Ponto CTT / locker. */
+export function isAwaitingPudoPickup(rawStatus: unknown, substatus: unknown): boolean {
+  const status = String(rawStatus || "").toLowerCase()
+  const sub = String(substatus || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
+  return ["entrada_rede", "em_transito", "recolhido"].includes(status) && (sub === "emw" || sub.includes("estacao de deposito"))
+}
+
+export function getShipmentStatusConfig(rawStatus: unknown, substatus?: unknown): StatusConfig {
   const status = typeof rawStatus === 'string' ? rawStatus : String(rawStatus || "")
   const norm = status.toLowerCase().replace(/[\s-]+/g, "_")
-  
+  if (isAwaitingPudoPickup(norm, substatus)) {
+    return {
+      label: "PUDO",
+      color: "bg-white text-slate-700 border border-slate-300 font-semibold shadow-xs",
+      dotColor: "bg-lime-500",
+      badgeVariant: "lime",
+    }
+  }
+
   switch (norm) {
     case "pendente":
     case "aguarda_entrada":

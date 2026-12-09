@@ -130,7 +130,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
     return () => clearTimeout(timer)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery, initialSearch, viewMode, appliedFilterSignature, statusFilter, searchAutoEnabled])
-  const statusTabs = ["Todos", "Pendente", "Em Trânsito", "Em Distribuição", "Entregue", "Entregue (PUDO)", "Incidência", "Devolvido", "Cancelado"]
+  const statusTabs = ["Todos", "Pendente", "Em Trânsito", "Em Distribuição", "Entregue", "PUDO", "Incidência", "Devolvido", "Cancelado"]
 
   const activeIds = React.useMemo(() => envios
     .filter(e => !["entregue", "devolvido", "cancelado"].includes(
@@ -494,7 +494,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                 const rowId = envio.rawId || envio.rawShipment?.id || envio.trk?.id
                 const isSelected = selectedIds.includes(rowId)
                 const statusVal = envio.rawShipment?.status || envio.status?.raw || envio.status?.label
-                const cfg = getShipmentStatusConfig(statusVal)
+                const cfg = getShipmentStatusConfig(statusVal, envio.rawShipment?.ops_substatus ?? envio.status?.subCode)
                 const isBilled = Boolean(
                   envio.rawShipment?.billing_statement_id || 
                   envio.billing_statement_id || 
@@ -795,7 +795,7 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
                 <td className="px-3 py-3 align-top">
                   {(() => {
                     const statusVal = envio.rawShipment?.status || envio.status?.raw || envio.status?.label
-                    const cfg = getShipmentStatusConfig(statusVal)
+                    const cfg = getShipmentStatusConfig(statusVal, envio.rawShipment?.ops_substatus ?? envio.status?.subCode)
                     const isBilled = Boolean(
                       envio.rawShipment?.billing_statement_id || 
                       envio.billing_statement_id || 
