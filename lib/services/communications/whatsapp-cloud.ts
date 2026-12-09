@@ -37,6 +37,8 @@ const SMS_FALLBACK_TEMPLATE_BODIES: Record<string, string> = {
     "Ola {{1}}, houve um atraso/problema na entrega da sua encomenda no {{2}}. Encomenda da loja {{3}}. Estamos a trabalhar para resolver o problema o mais rapidamente possivel. Lamentamos qualquer inconveniente. Enviaremos o estado atualizado da entrega assim que possivel.",
   notificacao_de_envio:
     "Ola {{1}}, a sua encomenda da loja {{2}} (Tracking: {{3}}) encontra-se em distribuicao para entrega hoje.",
+  order_pick_no_ctt:
+    "Ola {{1}}, a sua encomenda (Tracking: {{2}}) ja esta disponivel para levantamento no Ponto CTT indicado no aviso.",
   notificacao_de_envio_em_transporte:
     "Ola {{1}}, a sua encomenda da loja {{2}} (Tracking: {{3}}) ja se encontra em transporte na nossa rede.",
 }

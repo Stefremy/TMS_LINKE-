@@ -21,12 +21,13 @@ export async function GET(request: Request) {
   const cfg = await loadCommunicationsConfig()
   const typesToRun: AutoNotificationType[] = []
 
-  if (requestedType === "em_distribuicao" || requestedType === "em_transporte" || requestedType === "incidencia") {
+  if (requestedType === "em_distribuicao" || requestedType === "em_transporte" || requestedType === "incidencia" || requestedType === "pudo") {
     typesToRun.push(requestedType)
   } else {
     if (cfg.autoEnvioEnabled) typesToRun.push("em_distribuicao")
     if (cfg.autoTransporteEnabled) typesToRun.push("em_transporte")
     if (cfg.autoIncidenciaEnabled) typesToRun.push("incidencia")
+    if (cfg.autoPudoEnabled) typesToRun.push("pudo")
   }
 
   const results: Record<string, unknown> = {}

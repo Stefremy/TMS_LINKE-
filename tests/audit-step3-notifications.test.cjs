@@ -250,3 +250,37 @@ test("NOT-001 Dispatch lock prevents concurrent duplicate sends and avoids overw
   assert.equal(res.sent, 0)
   assert.equal(res.skippedAlreadySent, 1)
 })
+
+test("PUDO auto-notification sends order_pick_no_ctt once per parcel and skips parcels already notified by hand", async () => {
+  const db = fakeSupabase({ whatsapp_dispatch_locks: [] }, null, { persistInserts: true })
+  const sends = []
+  const marked = []
+  const row = (code) => ({ parcelId: code, providerTrackingCode: code, recipient: "Marisa", sender: "Atelier", finalClientPhone: "914807639", service: "Expresso", sourceSystem: "tms_linke" })
+  const load = createLoader({
+    "@/lib/supabase/server": { createAdminClient: () => db.client },
+    "./shipment-sources": {
+      async fetchNativePudoArrivals() { return { rows: [row("EQ429092361PT"), row("EQ000000000PT")] } },
+      async fetchUnifiedShipmentsForAutoNotification() { throw new Error("PUDO must not use the broad list") },
+      async loadPudoNotifiedMap() { return { EQ000000000PT: { notified: true, updatedAt: "x" } } },
+      async setPudoShipmentNotified(key, value) { marked.push([key, value]) },
+    },
+    "./whatsapp-cloud": {
+      normalizeRecipient: (p) => (p ? `351${p}` : ""),
+      async sendGenericTemplateMessage(input) { sends.push(input); return { ok: true, status: 200 } },
+    },
+    "./config": { async loadCommunicationsConfig() { return { autoPudoTemplate: "order_pick_no_ctt", autoPudoLanguage: "en_US", autoPudoMaxSendsPerRun: 50 } } },
+  })
+  const { runAutoNotificationByType } = load("lib/services/communications/auto-notifier.ts")
+
+  const first = await runAutoNotificationByType({ type: "pudo" })
+  assert.equal(first.sent, 1)
+  assert.equal(first.skippedAlreadySent, 1)
+  assert.equal(sends[0].templateName, "order_pick_no_ctt")
+  assert.equal(sends[0].languageCode, "en_US")
+  assert.deepEqual(sends[0].bodyVariables, ["Marisa", "EQ429092361PT"])
+  assert.deepEqual(marked, [["EQ429092361PT", true]])
+
+  const second = await runAutoNotificationByType({ type: "pudo" })
+  assert.equal(second.sent, 0, "a parcel is notified once, not once a day")
+  assert.equal(sends.length, 1)
+})

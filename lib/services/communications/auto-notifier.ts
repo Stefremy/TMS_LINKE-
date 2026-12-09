@@ -1,7 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/server"
 import { loadCommunicationsConfig, type NotificationSourceMode } from "./config"
 import {
+  fetchNativePudoArrivals,
   fetchUnifiedShipmentsForAutoNotification,
+  loadPudoNotifiedMap,
+  setPudoShipmentNotified,
   type AutoNotificationType,
   type UnifiedNotificationShipmentRow,
 } from "./shipment-sources"
@@ -48,6 +51,8 @@ function buildDispatchKey(
     // Incidência: deduplicar por guia + data para não repetir no mesmo dia
     return `incidencia|${dateKey}|${identity}|${normalizedPhone}`
   }
+  // PUDO: um único aviso por guia, sem data.
+  if (type === "pudo") return `pudo|${identity}|${normalizedPhone}`
   return `${type}|${dateKey}|${identity}|${normalizedPhone}`
 }
 
@@ -247,7 +252,9 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
       ? cfg.autoEnvioTemplate
       : type === "em_transporte"
         ? cfg.autoTransporteTemplate
-        : cfg.autoIncidenciaTemplate
+        : type === "pudo"
+          ? cfg.autoPudoTemplate
+          : cfg.autoIncidenciaTemplate
 
   const fallbackTemplateName = type === "em_transporte" ? cfg.autoTransporteFallbackTemplate : ""
 
@@ -256,14 +263,18 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
       ? cfg.autoEnvioLanguage
       : type === "em_transporte"
         ? cfg.autoTransporteLanguage
-        : cfg.autoIncidenciaLanguage
+        : type === "pudo"
+          ? cfg.autoPudoLanguage
+          : cfg.autoIncidenciaLanguage
 
   const defaultMaxSends =
     type === "em_distribuicao"
       ? cfg.autoEnvioMaxSendsPerRun
       : type === "em_transporte"
         ? cfg.autoTransporteMaxSendsPerRun
-        : cfg.autoIncidenciaMaxSendsPerRun
+        : type === "pudo"
+          ? cfg.autoPudoMaxSendsPerRun
+          : cfg.autoIncidenciaMaxSendsPerRun
 
   const maxSendsPerRun =
     options.maxSendsPerRun && Number.isFinite(options.maxSendsPerRun)
@@ -273,10 +284,19 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
   const includeIlhas =
     options.includeIlhas !== undefined ? Boolean(options.includeIlhas) : cfg.autoTransporteIncludeIlhas
 
-  const unified = await fetchUnifiedShipmentsForAutoNotification(type, {
-    sourceMode,
-    config: cfg,
-  })
+  const unified = type === "pudo"
+    ? await fetchNativePudoArrivals().then((res) => ({
+        rows: res.rows,
+        sourcesUsed: ["tms_linke"],
+        countsBySource: { tms_linke: res.rows.length, legacy_tms: 0, combinedDeduped: res.rows.length },
+        warnings: res.error ? [`[TMS Linke Nativo] ${res.error}`] : [],
+      }))
+    : await fetchUnifiedShipmentsForAutoNotification(type, {
+        sourceMode,
+        config: cfg,
+      })
+  // Guias já avisadas à mão na tabela PUDO de 1-clique.
+  const pudoNotified = type === "pudo" ? await loadPudoNotifiedMap() : {}
 
   const sentKeysToday = await loadExistingSentDispatchKeys(type, dateKey)
 
@@ -303,7 +323,8 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
     }
 
     const dispatchKey = buildDispatchKey(type, row, normalizedTo, dateKey)
-    if (dispatchKey && sentKeysToday.has(dispatchKey)) {
+    const pudoKey = String(row.providerTrackingCode || row.parcelId || "").trim().toUpperCase()
+    if ((dispatchKey && sentKeysToday.has(dispatchKey)) || (type === "pudo" && pudoNotified[pudoKey]?.notified)) {
       skippedAlreadySent += 1
       continue
     }
@@ -315,10 +336,13 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
     // No WhatsappNathalia:
     // - Em Distribuição & Em Transporte usam [destinatario, remetente, tracking]
     // - Incidência usa [destinatario, parcelId/tracking, remetente]
+    // - PUDO usa [destinatario, tracking] (igual ao envio 1-clique)
     const bodyVariables =
       type === "incidencia"
         ? [recipientName, row.parcelId || trackingCode, senderName]
-        : [recipientName, senderName, trackingCode]
+        : type === "pudo"
+          ? [recipientName, trackingCode]
+          : [recipientName, senderName, trackingCode]
 
     if (previewItems.length < 300) {
       previewItems.push({
@@ -378,7 +402,9 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
             ? "Em distribuicao"
             : type === "em_transporte"
               ? "Em transporte"
-              : "Incidencia",
+              : type === "pudo"
+                ? "PUDO"
+                : "Incidencia",
         notes: type === "incidencia" ? row.incidentReason || senderName : senderName,
         shipmentId: row.shipmentId || null,
         sourceSystem: row.sourceSystem,
@@ -410,6 +436,7 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
 
     if (isSuccess) {
       sent += 1
+      if (type === "pudo") await setPudoShipmentNotified(pudoKey, true)
       if (dispatchKey) {
         sentKeysToday.add(dispatchKey)
         await recordDispatchResult({

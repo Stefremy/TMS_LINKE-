@@ -20,7 +20,7 @@ export async function POST(request: Request) {
       includeIlhas?: boolean
     }
 
-    const validTypes: AutoNotificationType[] = ["em_distribuicao", "em_transporte", "incidencia"]
+    const validTypes: AutoNotificationType[] = ["em_distribuicao", "em_transporte", "incidencia", "pudo"]
     const type: AutoNotificationType = validTypes.includes(body.type as AutoNotificationType)
       ? (body.type as AutoNotificationType)
       : "em_distribuicao"

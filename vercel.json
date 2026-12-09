@@ -27,6 +27,10 @@
     {
       "path": "/api/cron/auto-notificacao-incidencia",
       "schedule": "30 13-18 * * 1-5"
+    },
+    {
+      "path": "/api/cron/auto-notificacao-pudo",
+      "schedule": "15 10-19 * * 1-6"
     }
   ]
 }

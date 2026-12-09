@@ -55,6 +55,12 @@ export interface CommunicationsConfig {
   autoIncidenciaTemplate: string
   autoIncidenciaLanguage: string
   autoIncidenciaMaxSendsPerRun: number
+
+  // Auto-notification: PUDO (encomenda no Ponto CTT)
+  autoPudoEnabled: boolean
+  autoPudoTemplate: string
+  autoPudoLanguage: string
+  autoPudoMaxSendsPerRun: number
 }
 
 function parseBool(val: unknown, fallback: boolean): boolean {
@@ -126,6 +132,11 @@ export function getEnvDefaults(): CommunicationsConfig {
     ).trim(),
     autoIncidenciaLanguage: String(process.env.AUTO_NOTIFICACAO_INCIDENCIA_LANGUAGE || "pt_PT").trim(),
     autoIncidenciaMaxSendsPerRun: parseNum(process.env.AUTO_NOTIFICACAO_INCIDENCIA_MAX_SENDS_PER_RUN, 50, 1, 500),
+
+    autoPudoEnabled: parseBool(process.env.AUTO_NOTIFICACAO_PUDO_ENABLED, true),
+    autoPudoTemplate: String(process.env.AUTO_NOTIFICACAO_PUDO_TEMPLATE || "order_pick_no_ctt").trim(),
+    autoPudoLanguage: String(process.env.AUTO_NOTIFICACAO_PUDO_LANGUAGE || "en_US").trim(),
+    autoPudoMaxSendsPerRun: parseNum(process.env.AUTO_NOTIFICACAO_PUDO_MAX_SENDS_PER_RUN, 50, 1, 500),
   }
 }
 
@@ -217,6 +228,11 @@ export async function loadCommunicationsConfig(): Promise<CommunicationsConfig> 
         1,
         500
       ),
+
+      autoPudoEnabled: parseBool(stored.autoPudoEnabled, defaults.autoPudoEnabled),
+      autoPudoTemplate: pickStr(stored.autoPudoTemplate, defaults.autoPudoTemplate),
+      autoPudoLanguage: pickStr(stored.autoPudoLanguage, defaults.autoPudoLanguage),
+      autoPudoMaxSendsPerRun: parseNum(stored.autoPudoMaxSendsPerRun, defaults.autoPudoMaxSendsPerRun, 1, 500),
     }
   } catch {
     return defaults

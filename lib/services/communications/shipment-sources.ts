@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/server"
 import { loadCommunicationsConfig, type CommunicationsConfig, type NotificationSourceMode } from "./config"
 
-export type AutoNotificationType = "em_distribuicao" | "em_transporte" | "incidencia"
+export type AutoNotificationType = "em_distribuicao" | "em_transporte" | "incidencia" | "pudo"
 export type ShipmentListCategory = AutoNotificationType | "entregue" | "pudo"
 
 export interface UnifiedNotificationShipmentRow {
@@ -564,6 +564,8 @@ export async function fetchNativeTmsShipmentsByType(
     } else {
       const targetStatus = NATIVE_STATUS_BY_TYPE[type]
       queryBuilder = queryBuilder.eq("status", targetStatus)
+      // Já no Ponto CTT (EMW): recebe o aviso PUDO, não o de "em transporte".
+      if (type === "em_transporte") queryBuilder = queryBuilder.or("ops_substatus.is.null,ops_substatus.neq.emw")
     }
 
     const { data, error } = await queryBuilder
@@ -604,6 +606,46 @@ export async function fetchNativeTmsShipmentsByType(
       rows: [],
       error: error instanceof Error ? error.message : "Erro ao ler envios nativos do TMS Linke",
     }
+  }
+}
+
+/**
+ * Envios TMS Linke cujo último evento CTT é EMW "Chegada à Estação de Depósito" (Ponto CTT / cacifo):
+ * a encomenda espera levantamento. Só os que chegaram nos últimos 3 dias, para não avisar envios esquecidos.
+ */
+export async function fetchNativePudoArrivals(): Promise<{ rows: UnifiedNotificationShipmentRow[]; error?: string }> {
+  try {
+    const since = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString()
+    const { data, error } = await createAdminClient()
+      .from("shipments")
+      .select("id, tracking_number, carrier_tracking_number, service_type, sender_name, recipient_name, recipient_phone, status, ops_substatus, created_at, updated_at")
+      .in("status", ["entrada_rede", "recolhido"])
+      .or("ops_substatus.eq.emw,ops_substatus.ilike.%dep_sito%")
+      .gte("updated_at", since)
+      .order("updated_at", { ascending: false })
+      .limit(500)
+    if (error) return { rows: [], error: error.message }
+    return {
+      rows: (data || []).map((row) => ({
+        parcelId: String(row.tracking_number || "").trim(),
+        providerTrackingCode: String(row.carrier_tracking_number || row.tracking_number || "").trim(),
+        service: String(row.service_type || "").trim(),
+        sender: String(row.sender_name || "Linke").trim(),
+        recipient: String(row.recipient_name || "").trim(),
+        finalClientPhone: String(row.recipient_phone || "").trim(),
+        pickupDate: String(row.created_at || "").slice(0, 10),
+        deliveryDate: String(row.updated_at || "").slice(0, 10),
+        status: String(row.status || "").trim(),
+        incidence: "Ponto CTT",
+        incidentReason: String(row.ops_substatus || "").trim(),
+        hasCharge: false,
+        chargeAmount: "",
+        shipmentId: row.id,
+        sourceSystem: "tms_linke" as const,
+      })),
+    }
+  } catch (error) {
+    return { rows: [], error: error instanceof Error ? error.message : "Erro ao ler envios PUDO do TMS Linke" }
   }
 }
 

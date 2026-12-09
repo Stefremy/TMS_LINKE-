@@ -123,6 +123,8 @@ interface ConfigState {
   autoIncidenciaTemplate: string
   autoIncidenciaLanguage: string
   autoIncidenciaMaxSendsPerRun: number
+  autoPudoEnabled?: boolean
+  autoPudoTemplate?: string
   statusSummary?: {
     whatsappConfigured: boolean
     clicksendConfigured: boolean
@@ -1476,8 +1478,8 @@ export function WhatsappCommunicationsClient({ initialConfig }: { initialConfig?
             </div>
           </div>
 
-          {/* 3 Auto-Notification Cards */}
-          <div className="grid gap-4 md:grid-cols-3">
+          {/* Auto-Notification Cards */}
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {[
               {
                 type: "em_distribuicao" as AutoNotificationType,
@@ -1506,6 +1508,14 @@ export function WhatsappCommunicationsClient({ initialConfig }: { initialConfig?
                 template: config?.autoIncidenciaTemplate || "notificacao_auto_incidencia",
                 varsDesc: "{{1}} Destinatário · {{2}} Nº Guia · {{3}} Loja/Remetente + Fallback SMS",
                 schedule: "Seg–Sex (14:30 – 19:00)",
+              },
+              {
+                type: "pudo" as AutoNotificationType,
+                title: "4. Encomendas no Ponto CTT (PUDO)",
+                subtitle: `Evento CTT EMW "Chegada à Estação de Depósito" (TMS Linke) · 1 aviso por guia${config?.autoPudoEnabled === false ? " · DESATIVADO" : ""}`,
+                template: config?.autoPudoTemplate || "order_pick_no_ctt",
+                varsDesc: "{{1}} Destinatário · {{2}} Tracking (salta guias já avisadas na tabela PUDO)",
+                schedule: "Seg–Sáb (10:15 – 19:15)",
               },
             ].map((card) => {
               const isSimulating = runningAutoType === `${card.type}:dry`
@@ -2741,6 +2751,17 @@ export function WhatsappCommunicationsClient({ initialConfig }: { initialConfig?
                   type="text"
                   readOnly
                   value={config.autoIncidenciaTemplate}
+                  className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-sm font-mono text-slate-700 cursor-not-allowed select-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Template PUDO (Ponto CTT)
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={config.autoPudoTemplate || "order_pick_no_ctt"}
                   className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-sm font-mono text-slate-700 cursor-not-allowed select-none"
                 />
               </div>
