@@ -1514,7 +1514,7 @@ export function WhatsappCommunicationsClient({ initialConfig }: { initialConfig?
                 title: "4. Encomendas no Ponto CTT (PUDO)",
                 subtitle: `Evento CTT EMW "Chegada à Estação de Depósito" (TMS Linke) · 1 aviso por guia${config?.autoPudoEnabled === false ? " · DESATIVADO" : ""}`,
                 template: config?.autoPudoTemplate || "order_pick_no_ctt",
-                varsDesc: "{{1}} Destinatário · {{2}} Tracking (salta guias já avisadas na tabela PUDO)",
+                varsDesc: "{{1}} Destinatário · {{2}} Tracking · {{3}} Ponto CTT · {{4}} \".\" (salta guias já avisadas na tabela PUDO)",
                 schedule: "Seg–Sáb (10:15 – 19:15)",
               },
             ].map((card) => {

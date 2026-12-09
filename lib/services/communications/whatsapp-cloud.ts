@@ -38,7 +38,7 @@ const SMS_FALLBACK_TEMPLATE_BODIES: Record<string, string> = {
   notificacao_de_envio:
     "Ola {{1}}, a sua encomenda da loja {{2}} (Tracking: {{3}}) encontra-se em distribuicao para entrega hoje.",
   order_pick_no_ctt:
-    "Ola {{1}}, a sua encomenda (Tracking: {{2}}) ja esta disponivel para levantamento no Ponto CTT indicado no aviso.",
+    "Ola {{1}}, a sua encomenda {{2}} esta pronta para levantamento em {{3}}. Traga um documento de identificacao com fotografia ou o PIN de entrega.",
   notificacao_de_envio_em_transporte:
     "Ola {{1}}, a sua encomenda da loja {{2}} (Tracking: {{3}}) ja se encontra em transporte na nossa rede.",
 }

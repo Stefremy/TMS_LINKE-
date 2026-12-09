@@ -20,6 +20,8 @@ export interface UnifiedNotificationShipmentRow {
   chargeAmount: string
   shipmentId?: string | null
   sourceSystem: "legacy_tms" | "tms_linke"
+  /** Nome do Ponto CTT / cacifo onde a encomenda espera levantamento (evento EMW). */
+  pickupPoint?: string
 }
 
 export interface InteractiveShipmentRow extends UnifiedNotificationShipmentRow {
@@ -625,8 +627,10 @@ export async function fetchNativePudoArrivals(): Promise<{ rows: UnifiedNotifica
       .order("updated_at", { ascending: false })
       .limit(500)
     if (error) return { rows: [], error: error.message }
+    const points = await loadPudoPointNames((data || []).map((row) => row.id))
     return {
       rows: (data || []).map((row) => ({
+        pickupPoint: points.get(row.id),
         parcelId: String(row.tracking_number || "").trim(),
         providerTrackingCode: String(row.carrier_tracking_number || row.tracking_number || "").trim(),
         service: String(row.service_type || "").trim(),
@@ -647,6 +651,30 @@ export async function fetchNativePudoArrivals(): Promise<{ rows: UnifiedNotifica
   } catch (error) {
     return { rows: [], error: error instanceof Error ? error.message : "Erro ao ler envios PUDO do TMS Linke" }
   }
+}
+
+/** Último Ponto CTT (evento EMW) de cada envio, a partir de "Chegada à Estação de Depósito (Ponto CTT X)". */
+export async function loadPudoPointNames(shipmentIds: string[]): Promise<Map<string, string>> {
+  const points = new Map<string, string>()
+  const ids = [...new Set(shipmentIds.filter(Boolean))]
+  if (!ids.length) return points
+  const { data } = await createAdminClient()
+    .from("tracking_events")
+    .select("shipment_id, description, timestamp")
+    .in("shipment_id", ids)
+    .eq("event_code", "EMW")
+    .order("timestamp", { ascending: false })
+  for (const event of data || []) {
+    const point = String(event.description || "").match(/\(([^()]+)\)\s*$/)?.[1]?.trim()
+    if (point && !points.has(event.shipment_id)) points.set(event.shipment_id, point)
+  }
+  return points
+}
+
+/** order_pick_up_1: nome, guia, ponto. order_pick_no_ctt: nome, guia, ponto, texto livre (".") */
+export function pudoTemplateVariables(templateName: string, recipient: string, tracking: string, pickupPoint?: string): string[] {
+  const vars = [recipient, tracking, pickupPoint || "Ponto CTT"]
+  return templateName === "order_pick_up_1" ? vars : [...vars, "."]
 }
 
 export async function loadPudoNotifiedMap(): Promise<Record<string, { notified: boolean; updatedAt: string }>> {

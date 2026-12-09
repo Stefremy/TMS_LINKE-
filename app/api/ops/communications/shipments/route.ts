@@ -4,6 +4,8 @@ import { loadCommunicationsConfig, type NotificationSourceMode } from "@/lib/ser
 import {
   fetchUnifiedShipmentsByCategory,
   setPudoShipmentNotified,
+  loadPudoPointNames,
+  pudoTemplateVariables,
   type ShipmentListCategory,
 } from "@/lib/services/communications/shipment-sources"
 import { sendGenericTemplateMessage } from "@/lib/services/communications/whatsapp-cloud"
@@ -130,7 +132,8 @@ export async function POST(request: NextRequest) {
         if (!languageCode) {
           languageCode = templateName === "order_pick_no_ctt" ? "en_US" : "pt_PT"
         }
-        bodyVariables = [recipient, providerTrackingCode || parcelId]
+        const pickupPoint = shipmentId ? (await loadPudoPointNames([shipmentId])).get(shipmentId) : undefined
+        bodyVariables = pudoTemplateVariables(templateName, recipient, providerTrackingCode || parcelId, pickupPoint)
       }
 
       const phoneNumberIdOverride =

@@ -255,7 +255,8 @@ test("PUDO auto-notification sends order_pick_no_ctt once per parcel and skips p
   const db = fakeSupabase({ whatsapp_dispatch_locks: [] }, null, { persistInserts: true })
   const sends = []
   const marked = []
-  const row = (code) => ({ parcelId: code, providerTrackingCode: code, recipient: "Marisa", sender: "Atelier", finalClientPhone: "914807639", service: "Expresso", sourceSystem: "tms_linke" })
+  const row = (code) => ({ parcelId: code, providerTrackingCode: code, recipient: "Marisa", sender: "Atelier", finalClientPhone: "914807639", service: "Expresso", sourceSystem: "tms_linke", pickupPoint: "Ponto CTT Monte da Caparica I" })
+  const sources = createLoader({ "@/lib/supabase/server": { createAdminClient: () => db.client } })("lib/services/communications/shipment-sources.ts")
   const load = createLoader({
     "@/lib/supabase/server": { createAdminClient: () => db.client },
     "./shipment-sources": {
@@ -263,6 +264,7 @@ test("PUDO auto-notification sends order_pick_no_ctt once per parcel and skips p
       async fetchUnifiedShipmentsForAutoNotification() { throw new Error("PUDO must not use the broad list") },
       async loadPudoNotifiedMap() { return { EQ000000000PT: { notified: true, updatedAt: "x" } } },
       async setPudoShipmentNotified(key, value) { marked.push([key, value]) },
+      pudoTemplateVariables: (...args) => sources.pudoTemplateVariables(...args),
     },
     "./whatsapp-cloud": {
       normalizeRecipient: (p) => (p ? `351${p}` : ""),
@@ -277,10 +279,23 @@ test("PUDO auto-notification sends order_pick_no_ctt once per parcel and skips p
   assert.equal(first.skippedAlreadySent, 1)
   assert.equal(sends[0].templateName, "order_pick_no_ctt")
   assert.equal(sends[0].languageCode, "en_US")
-  assert.deepEqual(sends[0].bodyVariables, ["Marisa", "EQ429092361PT"])
+  assert.deepEqual(sends[0].bodyVariables, ["Marisa", "EQ429092361PT", "Ponto CTT Monte da Caparica I", "."])
   assert.deepEqual(marked, [["EQ429092361PT", true]])
 
   const second = await runAutoNotificationByType({ type: "pudo" })
   assert.equal(second.sent, 0, "a parcel is notified once, not once a day")
   assert.equal(sends.length, 1)
+})
+
+test("PUDO pickup point comes from the latest EMW tracking event", async () => {
+  const db = fakeSupabase({ tracking_events: [
+    { shipment_id: "s1", event_code: "EMW", description: "Chegada à Estação de Depósito (Ponto CTT Antigo)", timestamp: "2026-12-08T10:00:00Z" },
+    { shipment_id: "s1", event_code: "EMW", description: "Chegada à Estação de Depósito (Ponto CTT Monte da Caparica I)", timestamp: "2026-12-09T11:17:38Z" },
+    { shipment_id: "s1", event_code: "EMZ", description: "Em Distribuição (C.O. PALMELA)", timestamp: "2026-12-10T09:00:00Z" },
+  ] })
+  const { loadPudoPointNames, pudoTemplateVariables } = createLoader({ "@/lib/supabase/server": { createAdminClient: () => db.client } })("lib/services/communications/shipment-sources.ts")
+  const points = await loadPudoPointNames(["s1", "s2"])
+  assert.equal(points.get("s1"), "Ponto CTT Monte da Caparica I")
+  assert.equal(points.has("s2"), false)
+  assert.deepEqual(pudoTemplateVariables("order_pick_up_1", "Ana", "EQ1PT", undefined), ["Ana", "EQ1PT", "Ponto CTT"])
 })

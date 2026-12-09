@@ -4,6 +4,7 @@ import {
   fetchNativePudoArrivals,
   fetchUnifiedShipmentsForAutoNotification,
   loadPudoNotifiedMap,
+  pudoTemplateVariables,
   setPudoShipmentNotified,
   type AutoNotificationType,
   type UnifiedNotificationShipmentRow,
@@ -336,12 +337,12 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
     // No WhatsappNathalia:
     // - Em Distribuição & Em Transporte usam [destinatario, remetente, tracking]
     // - Incidência usa [destinatario, parcelId/tracking, remetente]
-    // - PUDO usa [destinatario, tracking] (igual ao envio 1-clique)
+    // - PUDO usa [destinatario, tracking, ponto CTT, "."]
     const bodyVariables =
       type === "incidencia"
         ? [recipientName, row.parcelId || trackingCode, senderName]
         : type === "pudo"
-          ? [recipientName, trackingCode]
+          ? pudoTemplateVariables(templateName, recipientName, trackingCode, row.pickupPoint)
           : [recipientName, senderName, trackingCode]
 
     if (previewItems.length < 300) {
