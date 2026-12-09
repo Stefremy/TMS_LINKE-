@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/server"
 import { requireClientAccess } from "@/lib/auth/context"
 import { revalidatePath } from "next/cache"
 import { storeFetch } from "@/lib/ecommerce/store-fetch"
+import { SHOPIFY_REQUIRED_SCOPES, ShopifyAuthError, shopifyApiUrl, shopifyFetch } from "@/lib/ecommerce/shopify-auth"
 
 export type PlatformType = "woocommerce" | "shopify" | "linke_store" | "prestashop" | "custom_api"
 
@@ -429,21 +430,13 @@ export async function testStoreConnectionAction(
       }
     } else if (platform === "shopify") {
       const domain = cleanShopifyDomain(store_url)
-      const token = credentials.access_token?.trim() || ""
-
-      if (!token) {
-        return { success: false, error: "Admin Access Token da Shopify é obrigatório." }
+      let res: Response
+      try {
+        res = await shopifyFetch(domain, credentials, shopifyApiUrl(domain, "shop.json"), { cache: "no-store" })
+      } catch (err) {
+        if (err instanceof ShopifyAuthError) return { success: false, error: err.message, latencyMs: Date.now() - startTime }
+        throw err
       }
-
-      const shopUrl = `https://${domain}/admin/api/2024-01/shop.json`
-      const res = await storeFetch(shopUrl, {
-        method: "GET",
-        headers: {
-          "X-Shopify-Access-Token": token,
-          "Content-Type": "application/json",
-        },
-        cache: "no-store",
-      })
 
       const latencyMs = Date.now() - startTime
 
@@ -451,17 +444,25 @@ export async function testStoreConnectionAction(
         const errText = await res.text().catch(() => "")
         return {
           success: false,
-          error: `Falha na autenticação Shopify (HTTP ${res.status}): ${errText || "Verifique o Access Token"}`,
+          error: `Falha na autenticação Shopify (HTTP ${res.status}): ${errText.slice(0, 200) || "Verifique as credenciais da app"}`,
           latencyMs,
         }
       }
 
       const data = await res.json()
       const shop = data.shop || {}
+      // Installed scopes can be narrower than the ones asked for; a missing one only shows up later, on sync or tracking.
+      const scopesRes = await shopifyFetch(domain, credentials, `https://${domain}/admin/oauth/access_scopes.json`, { cache: "no-store" }).catch(() => null)
+      const granted = scopesRes?.ok
+        ? new Set((((await scopesRes.json().catch(() => ({}))) as { access_scopes?: { handle?: string }[] }).access_scopes || []).map(s => s.handle))
+        : null
+      const missing = granted ? SHOPIFY_REQUIRED_SCOPES.filter(scope => !granted.has(scope)) : []
 
       return {
         success: true,
-        message: `Ligação à Shopify estabelecida com sucesso!`,
+        message: missing.length
+          ? `Ligação à Shopify estabelecida, mas faltam permissões na app: ${missing.join(", ")}. Adicione-as numa nova versão da app, lance-a e aprove-as na loja.`
+          : `Ligação à Shopify estabelecida com sucesso!`,
         latencyMs,
         details: {
           storeName: shop.name || domain,
@@ -673,19 +674,12 @@ export async function syncStoreOrdersAction(
       }
     } else if (platform === "shopify") {
       const domain = cleanShopifyDomain(store_url)
-      const token = credentials.access_token?.trim() || ""
 
       // Shopify paginates by cursor: follow the Link header's rel="next" until it runs out.
       const orders: ShopifyOrderRaw[] = []
-      let endpoint: string | undefined = `https://${domain}/admin/api/2024-01/orders.json?status=open&fulfillment_status=unfulfilled&limit=250`
+      let endpoint: string | undefined = shopifyApiUrl(domain, "orders.json?status=open&fulfillment_status=unfulfilled&limit=250")
       for (let page = 1; endpoint && page <= MAX_SYNC_PAGES; page++) {
-        const res = await storeFetch(endpoint, {
-          headers: {
-            "X-Shopify-Access-Token": token,
-            "Content-Type": "application/json",
-          },
-          cache: "no-store",
-        })
+        const res = await shopifyFetch(domain, credentials, endpoint, { cache: "no-store" })
 
         if (!res.ok) {
           return { success: false, error: `Erro na API da Shopify (HTTP ${res.status})` }
@@ -954,11 +948,9 @@ export async function updateStoreOrderTrackingAction(
       return { success: true }
     } else if (platform === "shopify") {
       const domain = cleanShopifyDomain(store_url)
-      const token = credentials.access_token?.trim() || ""
 
       // 1. Obter fulfillment orders da encomenda
-      const foRes = await storeFetch(`https://${domain}/admin/api/2024-01/orders/${orderId}/fulfillment_orders.json`, {
-        headers: { "X-Shopify-Access-Token": token },
+      const foRes = await shopifyFetch(domain, credentials, shopifyApiUrl(domain, `orders/${encodeURIComponent(orderId)}/fulfillment_orders.json`), {
         signal: AbortSignal.timeout(7000),
       })
 
@@ -974,12 +966,9 @@ export async function updateStoreOrderTrackingAction(
       }
 
       // 2. Criar fulfillment com tracking
-      const createFulfillmentRes = await storeFetch(`https://${domain}/admin/api/2024-01/fulfillments.json`, {
+      const createFulfillmentRes = await shopifyFetch(domain, credentials, shopifyApiUrl(domain, "fulfillments.json"), {
         method: "POST",
-        headers: {
-          "X-Shopify-Access-Token": token,
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fulfillment: {
             line_items_by_fulfillment_order: [

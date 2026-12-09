@@ -73,7 +73,7 @@ const PLATFORMS: Array<{
     borderColor: "border-emerald-200",
     iconColor: "#95BF47",
     description: "Sincronização direta com a sua loja Shopify para recolha de encomendas pendentes.",
-    instructions: "No painel Shopify, vá a: Definições > Apps e canais de vendas > Desenvolver apps > Criar uma app. Em 'Configuração da API Admin', selecione permissões de 'read_orders', 'write_orders', 'read_fulfillments' e 'write_fulfillments'. Instale a app e copie o Admin API Access Token (começa por shpat_)."
+    instructions: "No Dev Dashboard da Shopify (dev.shopify.com/dashboard), entre com a conta proprietária da loja: 1) Apps > Create app > Start from Dev Dashboard (ex.: \"Linke TMS\"). 2) Em Versions, escolha os scopes read_orders, write_orders, read_merchant_managed_fulfillment_orders e write_merchant_managed_fulfillment_orders e clique em Release. 3) Clique em Install app e escolha esta loja. 4) Em Settings, copie o Client ID e o Client secret e cole-os abaixo. O TMS gera e renova o token de acesso automaticamente."
   },
   {
     id: "linke_store",
@@ -784,11 +784,11 @@ export function ClientIntegrationsClient() {
                     <h3 className="font-bold text-slate-800 text-sm">Shopify</h3>
                   </div>
                   <ol className="text-xs text-slate-600 space-y-2 list-decimal list-inside leading-relaxed">
-                    <li>Entre no painel da Shopify.</li>
-                    <li>Vá a <strong>Definições &gt; Apps e canais de vendas &gt; Desenvolver apps</strong>.</li>
-                    <li>Clique em <strong>Criar uma app</strong> (ex: &quot;Linke Logistics&quot;).</li>
-                    <li>Ative os scopes de API <code>read_orders</code> e <code>write_orders</code>.</li>
-                    <li>Instale a app e copie o <strong>Admin API Access Token</strong>.</li>
+                    <li>Entre no <strong>Dev Dashboard</strong> da Shopify (dev.shopify.com/dashboard) com a conta proprietária da loja.</li>
+                    <li>Clique em <strong>Create app &gt; Start from Dev Dashboard</strong> (ex: &quot;Linke TMS&quot;).</li>
+                    <li>Em <strong>Versions</strong>, ative os scopes <code>read_orders</code>, <code>write_orders</code>, <code>read_merchant_managed_fulfillment_orders</code> e <code>write_merchant_managed_fulfillment_orders</code> e clique em <strong>Release</strong>.</li>
+                    <li>Clique em <strong>Install app</strong> e escolha a sua loja.</li>
+                    <li>Em <strong>Settings</strong>, copie o <strong>Client ID</strong> e o <strong>Client secret</strong>. O token de acesso é gerado e renovado pelo TMS.</li>
                   </ol>
                 </div>
                 <button
@@ -989,20 +989,54 @@ export function ClientIntegrationsClient() {
                 </div>
               )}
 
-              {/* Shopify Access Token */}
+              {/* Shopify: Dev Dashboard app credentials; the TMS exchanges them for a 24h token itself. */}
               {platform === "shopify" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Client ID
+                    </label>
+                    <input
+                      type="text"
+                      required={!editingStore}
+                      autoComplete="off"
+                      placeholder="Client ID da app"
+                      value={consumerKey}
+                      onChange={e => setConsumerKey(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Client Secret
+                    </label>
+                    <input
+                      type="password"
+                      required={!editingStore}
+                      autoComplete="off"
+                      placeholder="Client secret da app"
+                      value={consumerSecret}
+                      onChange={e => setConsumerSecret(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Stores connected before 2026 keep their shpat_ token until they switch to Client ID / Secret. */}
+              {platform === "shopify" && editingStore?.credentials?.access_token && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Admin API Access Token
+                    Admin API Access Token (app antiga)
                   </label>
                   <input
                     type="password"
-                    required={!editingStore}
                     placeholder="shpat_xxxxxxxxxxxxxxxxxxxxxxxx"
                     value={accessToken}
                     onChange={e => setAccessToken(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
+                  <p className="mt-1 text-[10px] text-slate-500">Continua a funcionar. Se preencher o Client ID e o Client Secret, passam a ser usados em vez deste token.</p>
                 </div>
               )}
 
