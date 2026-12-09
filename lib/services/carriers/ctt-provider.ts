@@ -2,6 +2,7 @@
 import { errorMessage } from "@/lib/errors"
 import { CarrierProvider, ShipmentInput, ShipmentResult, PickupInput, PickupResult, TrackingResult, type Address } from './types'
 import { CTTShipmentService, CTTPickupService, CTTTrackingService, CTTConnectionCredentials, CTTAddressData, CTTShipmentData } from '../ctt'
+import type { CTTSpecialService } from '../ctt/ctt-types'
 import { validateCttExportDetails } from '../ctt/export-details'
 import { getCttShipmentLabels } from '../ctt/shipment-label'
 import { combineCarrierLabels } from '../shipments/label-bundle'
@@ -91,40 +92,15 @@ export class CttProvider implements CarrierProvider {
         shipmentData.DeclaredValue = input.codValue
       }
 
-      const CTT_SPECIAL_SERVICES_MAP: Record<string, string> = {
-        "cod": "AgainstReimbursement",
-        "saturday": "Saturday",
-        "return_signed": "ReturnDocumentSigned",
-        "insurance": "SpecialInsurance",
-        "fragil": "Fragil",
-        "delivery_point": "DeliveryPoint",
-        "auth_return": "AuthorizeReturn",
-        "sms_tracking": "SMS",
-        "time_window": "TimeWindow",
-        "second_delivery": "SecondScheduledDelivery",
-        "postal_object": "PostalObject",
-        "nominative_check": "NominativeCheck",
-        "back": "Back",
-        "multiple_home_delivery": "MultipleHomeDelivery",
-        "certain_day": "CertainDay",
-        "phone_contact": "PhoneContact",
-        "live_tracking": "LiveTracking",
-        "contacto_agendamento": "ContactoAgendamento",
-        "delivery_aggregation": "DeliveryAggregation"
+      // Back e Frágil vão como serviço CTT para a própria CTT os imprimir na etiqueta ("DOM BACK FRG").
+      const chosen = new Set((input.specialServices || []).map(code => code.trim().toLowerCase()))
+      const specialServices: CTTSpecialService[] = (["Back", "Fragil"] as const)
+        .filter(type => chosen.has(type.toLowerCase()))
+        .map(SpecialServiceType => ({ SpecialServiceType }))
+      if (input.codValue && input.codValue > 0) {
+        specialServices.push({ SpecialServiceType: "AgainstReimbursement", Value: input.codValue.toString() })
       }
 
-      // CTT SOAP usually accepts SpecialServices like AgainstReimbursement, Fragil, etc.
-      // But some subproducts might reject them. We'll map the critical ones like COD.
-      const specialServices: { SpecialServiceType: "AgainstReimbursement"; Value: string }[] = []
-      
-      // If COD / AgainstReimbursement is requested
-      if (input.codValue && input.codValue > 0) {
-        specialServices.push({
-          SpecialServiceType: "AgainstReimbursement", // Tipo 2
-          Value: input.codValue.toString()
-        })
-      }
-      
       const finalSpecialServices = specialServices.length > 0 ? specialServices : undefined
 
       const payload = {

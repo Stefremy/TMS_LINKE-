@@ -618,6 +618,7 @@ export async function emitClientGuiaAction(data: {
           dimensionsCm: hasOmittedParcelDimensions(data) ? undefined : { length: data.lengthCm, width: data.widthCm, height: data.heightCm },
           subProduct: data.subProductId || "EMSF056.01",
           codValue: data.selectedSpecialServices?.includes("cod") ? data.codValue : 0,
+          specialServices: data.selectedSpecialServices,
           isReturn: data.isReturn,
           observations,
           autoClose: false,

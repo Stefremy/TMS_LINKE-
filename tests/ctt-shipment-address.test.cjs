@@ -448,3 +448,13 @@ test('CTT provider rejects Baleares COD before sending any SOAP request',async()
   assert.equal(h.calls.length,0)
  }
 })
+
+test('Back and Frágil are sent as CTT special services so CTT prints DOM BACK FRG', async () => {
+  const h = harness()
+  const pt = { zip: '2855-722', city: 'Corroios', country: 'PT', phone: '925640623' }
+  const { xml } = await h.send(pt, { specialServices: ['back', 'fragil', 'insurance'], codValue: 12.5 })
+  const types = [...xml.matchAll(/<mod:SpecialServiceType>(\w+)<\/mod:SpecialServiceType>/g)].map(m => m[1])
+  assert.deepEqual(types, ['Back', 'Fragil', 'AgainstReimbursement'])
+  const plain = await h.send(pt, {})
+  assert.doesNotMatch(plain.xml, /SpecialServices/)
+})
