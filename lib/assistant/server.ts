@@ -20,9 +20,11 @@ export function linkoQuestion(value: unknown): string {
 }
 
 /** Authorizes, applies the daily limit, finds or opens the conversation and stores the question. */
-export async function startLinkoTurn(db: SupabaseClient, ctx: AuthContext | null, input: Record<string, unknown>, dailyLimit: number, now = new Date()): Promise<LinkoTurnStart> {
+/** `dailyLimit` may be a function of the scope: it runs before anything is stored and can refuse the turn (settings, budget). */
+export async function startLinkoTurn(db: SupabaseClient, ctx: AuthContext | null, input: Record<string, unknown>, limitFor: number | ((scope: LinkoScope) => Promise<number>), now = new Date()): Promise<LinkoTurnStart> {
   const scope = await authorizeMessageClient(db, ctx, String(input.clientId || ""))
   const question = linkoQuestion(input.message)
+  const dailyLimit = typeof limitFor === "number" ? limitFor : await limitFor(scope)
 
   const since = new Date(now.getTime() - DAY_MS).toISOString()
   const { count, error: countError } = await db.from("assistant_messages").select("id", { count: "exact", head: true })

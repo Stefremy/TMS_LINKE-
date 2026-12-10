@@ -273,6 +273,39 @@ test('the route strips the card separator from model text and the widget only em
   assert.match(card, /draft\.codValue > 0 && !cod/)
 })
 
+const settingsLib = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto') })('lib/assistant/settings.ts')
+
+test('Linko settings: safe defaults, validation, access modes and tool switches', () => {
+  const d = settingsLib.normalizeLinkoSettings(undefined, {})
+  assert.equal(d.enabled, true); assert.equal(d.model, 'claude-haiku-5-5'); assert.equal(d.dailyLimit, 50); assert.equal(d.access.mode, 'all')
+  const s = settingsLib.normalizeLinkoSettings({ model: 'gpt-x', dailyLimit: 5000, monthlyBudgetUsd: '-3', capabilities: { criar_envio: false },
+    access: { mode: 'only', clientIds: [CLIENT, 'nope', CLIENT] }, clientLimits: { [CLIENT]: 200, bad: 3 }, credit: { balanceUsd: 20, setAt: 'x' } }, {})
+  assert.equal(s.model, 'claude-haiku-5-5'); assert.equal(s.dailyLimit, 50); assert.equal(s.monthlyBudgetUsd, null); assert.equal(s.credit, null)
+  assert.deepEqual(s.access.clientIds, [CLIENT]); assert.deepEqual(s.clientLimits, { [CLIENT]: 200 })
+  assert.equal(settingsLib.linkoClientAllowed(s, CLIENT), true); assert.equal(settingsLib.linkoClientAllowed(s, OTHER_CLIENT), false)
+  assert.equal(settingsLib.linkoClientAllowed({ ...s, access: { mode: 'except', clientIds: [CLIENT] } }, CLIENT), false)
+  assert.equal(settingsLib.linkoClientAllowed({ ...s, enabled: false, access: { mode: 'all', clientIds: [] } }, CLIENT), false)
+  assert.equal(settingsLib.linkoToolAllowed(s, 'preparar_envio'), false); assert.equal(settingsLib.linkoToolAllowed(s, 'consultar_envio'), true)
+  assert.equal(settingsLib.linkoToolAllowed(s, 'unknown_tool'), false)
+})
+
+test('Linko cost per answer and the Lisbon month start', () => {
+  const cost = settingsLib.linkoCostUsd({ model: 'claude-haiku-5-5', input_tokens: 1_000_000, output_tokens: 1_000_000, cache_read_tokens: 1_000_000, cache_write_tokens: 1_000_000 })
+  assert.ok(Math.abs(cost - 0.81) < 1e-9)
+  // Unknown models are priced as the dearest, so the budget is never under-counted.
+  assert.ok(settingsLib.linkoCostUsd({ model: 'mystery', input_tokens: 1_000_000 }) >= 2)
+  assert.equal(settingsLib.linkoMonthStart(new Date('2026-12-10T12:00:00Z')), '2026-12-01T00:00:00.000Z')
+  assert.equal(settingsLib.linkoMonthStart(new Date('2026-07-15T12:00:00Z')), '2026-06-30T23:00:00.000Z')
+})
+
+test('the route applies Linko settings before storing the question, and admins only edit them', () => {
+  const route = fs.readFileSync(path.join(__dirname, '..', 'app/api/assistente/route.ts'), 'utf8')
+  assert.match(route, /startLinkoTurn\(db, ctx, body, async scope => \{\s+const blocked = await linkoBlockedReason/)
+  assert.match(route, /LINKO_TOOLS\.filter\(tool => linkoToolAllowed\(settings, tool\.name\)\)/)
+  const actions = fs.readFileSync(path.join(__dirname, '..', 'app/actions/linko-settings.ts'), 'utf8')
+  assert.equal((actions.match(/export async function/g) || []).length, (actions.match(/await requireAdmin\(\)/g) || []).length)
+})
+
 test('runLinko answers tool calls and continues, then streams the final text', async () => {
   const sse = events => ({ ok: true, body: new ReadableStream({ start(c) { for (const e of events) c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`)); c.close() } }) })
   const bodies = []

@@ -31,6 +31,8 @@ export function buildLinkoRequest(input: {
   history: LinkoTurn[]
   question: string
   tools?: unknown[]
+  /** Capabilities the Linke team switched off: Linko says where to do it in the TMS instead. */
+  disabled?: string[]
 }) {
   // The API needs turns that alternate and start with the user; drop anything that breaks that.
   const turns: LinkoTurn[] = []
@@ -52,7 +54,7 @@ export function buildLinkoRequest(input: {
       { type: "text", text: input.persona },
       // Persona + knowledge are identical for every client: one cache entry serves all of them.
       { type: "text", text: `CONHECIMENTO (a única fonte de verdade sobre o TMS):\n\n${input.knowledge}`, cache_control: { type: "ephemeral", ttl: "1h" } },
-      { type: "text", text: `Contexto: está a falar com a conta "${input.clientName.replace(/["\n\r]/g, " ").slice(0, 120)}". Hoje é ${today}.` },
+      { type: "text", text: `Contexto: está a falar com a conta "${input.clientName.replace(/["\n\r]/g, " ").slice(0, 120)}". Hoje é ${today}.${input.disabled?.length ? ` Funções desligadas pela Linke neste momento (não as ofereças; indica onde fazer no TMS): ${input.disabled.join("; ")}.` : ""}` },
     ],
     ...(input.tools?.length ? { tools: input.tools } : {}),
     messages: [...turns, { role: "user" as const, content: input.question }] as { role: "user" | "assistant"; content: unknown }[],

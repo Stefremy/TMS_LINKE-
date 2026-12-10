@@ -172,6 +172,14 @@ export function LinkoAssistant() {
     return () => window.removeEventListener('linke:team-unread', sync)
   }, [])
 
+  // Off for this client (paused, not in the pilot, or monthly budget reached): the click opens the team chat instead.
+  const [available, setAvailable] = useState(true)
+  useEffect(() => {
+    let active = true
+    fetch(`/api/assistente?clientId=${encodeURIComponent(client.id)}`).then(r => r.json()).then((d: { available?: boolean }) => { if (active) setAvailable(d.available !== false) }, () => {})
+    return () => { active = false }
+  }, [client.id])
+
   const onClipEnded = (m: Mood) => {
     if (m === 'falling') setMood('asleep')
     if (m === 'waking') { setMood('awake'); if (openAfterWake.current) { openAfterWake.current = false; openChat() } }
@@ -180,7 +188,7 @@ export function LinkoAssistant() {
   const clickLinko = () => {
     if (panel.open) { panel.hide(); return }
     // Unread team messages: the click goes straight to them.
-    if (teamUnread > 0) { window.dispatchEvent(new Event('linke:open-team-chat')); return }
+    if (teamUnread > 0 || !available) { window.dispatchEvent(new Event('linke:open-team-chat')); return }
     if (mood === 'asleep' || mood === 'falling') {
       if (reduced) { setMood('awake'); openChat(); return }
       openAfterWake.current = true; setMood('waking'); return
@@ -323,7 +331,7 @@ export function LinkoAssistant() {
       )}
 
       <div className="relative">
-        {hello && !panel.open && !sleeping && (
+        {hello && available && !panel.open && !sleeping && (
           <div className={`absolute bottom-3 ${onLeft ? 'left-[calc(100%+10px)]' : 'right-[calc(100%+10px)]'} w-max max-w-[220px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-lg`}>
             {hi} Sou o Linko. Precisa de ajuda?
           </div>
