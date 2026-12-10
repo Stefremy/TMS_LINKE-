@@ -5,6 +5,7 @@ import { AlertCircle, Building, HandCoins, Loader2, Package, Search } from 'luci
 import { createIndemnityAction, settleIndemnityAction } from '@/app/actions/indemnities'
 import { INDEMNITY_STATE_LABELS, type Indemnity, type IndemnitySettlement } from '@/lib/billing/indemnities-types'
 import { parseAmountQuery } from '@/lib/billing/planning'
+import { ExtrasSelect } from '@/components/shipments/ExtrasSelect'
 
 const euro = (cents: number) => new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(cents / 100)
 const day = (value: string | null) => value ? new Date(`${value.slice(0, 10)}T12:00:00Z`).toLocaleDateString('pt-PT') : '—'
@@ -49,6 +50,7 @@ function NewIndemnity({ clients }: { clients: { id: string; label: string }[] })
   const [kind, setKind] = useState<'client' | 'other'>('client'), [otherName, setOtherName] = useState(''), [otherNif, setOtherNif] = useState('')
   const [clientId, setClientId] = useState(''), [tracking, setTracking] = useState(''), [outsideTms, setOutsideTms] = useState(false), [value, setValue] = useState('')
   const [incidentDate, setIncidentDate] = useState(today()), [reason, setReason] = useState('')
+  const clientOptions = useMemo(() => clients.map(c => ({ value: c.id, label: c.label })), [clients])
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState('')
   // One id per form: a repeated click returns the same record instead of creating a second one.
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
@@ -74,7 +76,7 @@ function NewIndemnity({ clients }: { clients: { id: string; label: string }[] })
           {([['client', 'Cliente Linke'], ['other', 'Outra pessoa (sem conta Linke)']] as const).map(([key, text]) => <label key={key} className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="beneficiary" checked={kind === key} disabled={pending} onChange={() => setKind(key)} className="accent-[var(--accent)]" />{text}</label>)}
         </fieldset>
         {kind === 'client'
-          ? <label className="block"><span className={label}>Cliente</span><select value={clientId} disabled={pending} onChange={e => setClientId(e.target.value)} className={`${input} cursor-pointer`}><option value="">-- Selecione o cliente --</option>{clients.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
+          ? <div className="block"><span className={label}>Cliente</span><ExtrasSelect single searchable label="Cliente" hint="" placeholder="-- Selecione o cliente --" disabled={pending} selected={clientId ? [clientId] : []} options={clientOptions} onChange={([id]) => setClientId(id || "")} className={`${input} cursor-pointer`} /></div>
           : <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <label className="block"><span className={label}>Nome do beneficiário *</span><input value={otherName} maxLength={120} disabled={pending} onChange={e => setOtherName(e.target.value)} placeholder="Ex.: destinatário da encomenda" className={input} /></label>
             <label className="block"><span className={label}>NIF (opcional)</span><input value={otherNif} maxLength={20} disabled={pending} onChange={e => setOtherNif(e.target.value)} className={`${input} font-mono`} /></label>
