@@ -172,11 +172,12 @@ export function LinkoAssistant() {
     return () => window.removeEventListener('linke:team-unread', sync)
   }, [])
 
-  // Off for this client (paused, not in the pilot, or monthly budget reached): the click opens the team chat instead.
-  const [available, setAvailable] = useState(true)
+  // Off for this client (paused, not in the pilot, or monthly budget reached): Linko is not shown at all, only a
+  // plain button to the team chat. Unknown until the server answers, so Linko never flashes for clients without access.
+  const [available, setAvailable] = useState<boolean | null>(null)
   useEffect(() => {
     let active = true
-    fetch(`/api/assistente?clientId=${encodeURIComponent(client.id)}`).then(r => r.json()).then((d: { available?: boolean }) => { if (active) setAvailable(d.available !== false) }, () => {})
+    fetch(`/api/assistente?clientId=${encodeURIComponent(client.id)}`).then(r => r.json()).then((d: { available?: boolean }) => { if (active) setAvailable(d.available === true) }, () => { if (active) setAvailable(false) })
     return () => { active = false }
   }, [client.id])
 
@@ -274,6 +275,18 @@ export function LinkoAssistant() {
     ...(onLeft ? { left: window.innerWidth - position.right - SIZE } : { right: position.right }),
     ...(onTop ? { top: window.innerHeight - position.bottom - SIZE } : { bottom: position.bottom }),
   } : undefined
+
+  if (available === null) return null
+  if (!available) return (
+    <div className="fixed bottom-20 left-4 z-50 print:hidden lg:bottom-6 lg:left-[16.5rem]">
+      <button type="button" onClick={() => window.dispatchEvent(new Event('linke:open-team-chat'))}
+        aria-label={teamUnread > 0 ? `${teamUnread} mensagens novas da equipa Linke` : 'Falar com a equipa Linke'} title="Falar com a equipa Linke"
+        className="relative flex h-14 w-14 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)]/40">
+        <MessageCircle className="h-6 w-6" aria-hidden="true" />
+        {teamUnread > 0 && <UnreadBadge count={teamUnread} className="-right-1 -top-1" />}
+      </button>
+    </div>
+  )
 
   return (
     <div style={placement} className={`fixed z-50 flex gap-3 print:hidden ${onTop ? 'flex-col-reverse' : 'flex-col'} ${onLeft ? 'items-start' : 'items-end'} ${position ? '' : 'bottom-20 left-4 lg:bottom-6 lg:left-[16.5rem]'}`}>
