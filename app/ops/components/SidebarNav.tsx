@@ -131,6 +131,7 @@ const navConfig: NavSection[] = [
           { title: "Taxas Adicionais", href: "/ops/configuracao/taxas" },
           { title: "Taxa de Combustível", href: "/ops/configuracao/combustivel" },
           { title: "Zonas de Preço", href: "/ops/configuracao/zonas" },
+          { title: "Linko (assistente IA)", href: "/ops/configuracao/linko" },
           { title: "Comunicações", isSeparator: true },
           { title: "Email Templates", href: "/ops/configuracao/notificacoes" },
         ]

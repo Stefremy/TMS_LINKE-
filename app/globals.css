@@ -769,6 +769,10 @@ body {
 .tms-chat-open { transform-origin: bottom right; animation: tms-chat-in 240ms cubic-bezier(.2,.9,.3,1.15) both; }
 .tms-chat-close { transform-origin: bottom right; animation: tms-chat-out 170ms ease-in both; }
 .tms-chat-icon { animation: tms-chat-icon 260ms ease-out; }
+/* Linko's zZz: each letter drifts up and fades, staggered. */
+.linko-z { animation: linko-z 2.1s ease-in-out infinite; opacity: 0; }
+@keyframes linko-z { 0% { opacity: 0; transform: translate(0, 6px); } 30% { opacity: .9; } 100% { opacity: 0; transform: translate(6px, -14px); } }
+@media (prefers-reduced-motion: reduce) { .linko-z { animation: none; opacity: .8; } }
 @keyframes tms-chat-in { from { opacity: 0; transform: translateY(16px) scale(.9); } to { opacity: 1; transform: none; } }
 @keyframes tms-chat-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(16px) scale(.9); } }
 .tms-chat-side.tms-chat-open { transform-origin: right center; animation-name: tms-chat-side-in; }
