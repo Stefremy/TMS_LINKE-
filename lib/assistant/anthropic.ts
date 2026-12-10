@@ -14,6 +14,7 @@ export type LinkoUsage = {
 
 export type LinkoStreamEvent =
   | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
   | { type: "done"; usage: LinkoUsage; stopReason: string | null }
 
 export class LinkoUpstreamError extends Error {
@@ -29,6 +30,7 @@ export function buildLinkoRequest(input: {
   now: Date
   history: LinkoTurn[]
   question: string
+  tools?: unknown[]
 }) {
   // The API needs turns that alternate and start with the user; drop anything that breaks that.
   const turns: LinkoTurn[] = []
@@ -52,7 +54,8 @@ export function buildLinkoRequest(input: {
       { type: "text", text: `CONHECIMENTO (a única fonte de verdade sobre o TMS):\n\n${input.knowledge}`, cache_control: { type: "ephemeral", ttl: "1h" } },
       { type: "text", text: `Contexto: está a falar com a conta "${input.clientName.replace(/["\n\r]/g, " ").slice(0, 120)}". Hoje é ${today}.` },
     ],
-    messages: [...turns, { role: "user" as const, content: input.question }],
+    ...(input.tools?.length ? { tools: input.tools } : {}),
+    messages: [...turns, { role: "user" as const, content: input.question }] as { role: "user" | "assistant"; content: unknown }[],
   }
 }
 
@@ -74,6 +77,8 @@ export async function* streamLinko(apiKey: string, body: unknown, fetchImpl: typ
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ""
+  // Tool calls arrive as a block start (id, name) followed by partial JSON for the input.
+  const tools = new Map<number, { id: string; name: string; json: string }>()
 
   for (;;) {
     const { value, done } = await reader.read()
@@ -88,8 +93,20 @@ export async function* streamLinko(apiKey: string, body: unknown, fetchImpl: typ
       try { event = JSON.parse(data) } catch { continue }
       const kind = event.type
       if (kind === "content_block_delta") {
-        const delta = event.delta as { type?: string; text?: string } | undefined
+        const delta = event.delta as { type?: string; text?: string; partial_json?: string } | undefined
         if (delta?.type === "text_delta" && delta.text) yield { type: "text", text: delta.text }
+        else if (delta?.type === "input_json_delta") { const t = tools.get(Number(event.index)); if (t) t.json += delta.partial_json || "" }
+      } else if (kind === "content_block_start") {
+        const block = event.content_block as { type?: string; id?: string; name?: string } | undefined
+        if (block?.type === "tool_use") tools.set(Number(event.index), { id: String(block.id), name: String(block.name), json: "" })
+      } else if (kind === "content_block_stop") {
+        const t = tools.get(Number(event.index))
+        if (t) {
+          tools.delete(Number(event.index))
+          let input: unknown = {}
+          try { input = t.json ? JSON.parse(t.json) : {} } catch { input = {} }
+          yield { type: "tool_use", id: t.id, name: t.name, input }
+        }
       } else if (kind === "message_start") {
         const u = (event.message as { usage?: Record<string, number> } | undefined)?.usage || {}
         usage.inputTokens = u.input_tokens || 0
@@ -108,4 +125,42 @@ export async function* streamLinko(apiKey: string, body: unknown, fetchImpl: typ
     if (done) break
   }
   yield { type: "done", usage, stopReason }
+}
+
+/** Tool rounds allowed per question; the last round must answer in text. */
+export const LINKO_MAX_TOOL_ROUNDS = 3
+
+/**
+ * Streams Linko's answer, running his tool calls in between: text goes out as it arrives, each
+ * tool call is answered with `runTool` and the conversation continues. Usage is summed over rounds.
+ */
+export async function* runLinko(apiKey: string, body: { messages: { role: "user" | "assistant"; content: unknown }[] } & Record<string, unknown>,
+  runTool: (name: string, input: unknown) => Promise<string>, fetchImpl: typeof fetch = fetch, signal?: AbortSignal): AsyncGenerator<LinkoStreamEvent> {
+  const total: LinkoUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+  let messages = body.messages
+  for (let round = 0; ; round++) {
+    const last = round >= LINKO_MAX_TOOL_ROUNDS
+    const content: Record<string, unknown>[] = []
+    let text = "", wrote = false, stop: string | null = null
+    for await (const event of streamLinko(apiKey, { ...body, messages, ...(last && body.tools ? { tool_choice: { type: "none" } } : {}) }, fetchImpl, signal)) {
+      if (event.type === "text") { text += event.text; wrote = true; yield event }
+      else if (event.type === "tool_use") {
+        if (text) { content.push({ type: "text", text }); text = "" }
+        content.push({ type: "tool_use", id: event.id, name: event.name, input: event.input })
+      } else {
+        total.inputTokens += event.usage.inputTokens; total.outputTokens += event.usage.outputTokens
+        total.cacheReadTokens += event.usage.cacheReadTokens; total.cacheWriteTokens += event.usage.cacheWriteTokens
+        stop = event.stopReason
+      }
+    }
+    if (text) content.push({ type: "text", text })
+    const calls = content.filter(c => c.type === "tool_use")
+    if (stop !== "tool_use" || !calls.length || last) { yield { type: "done", usage: total, stopReason: stop }; return }
+    const results = await Promise.all(calls.map(async call => ({
+      type: "tool_result", tool_use_id: call.id,
+      content: await runTool(String(call.name), call.input).catch(() => JSON.stringify({ erro: "Não foi possível consultar agora." })),
+    })))
+    if (wrote) yield { type: "text", text: "\n\n" }
+    messages = [...messages, { role: "assistant", content }, { role: "user", content: results }]
+  }
 }

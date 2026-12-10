@@ -4,7 +4,8 @@ import { createAdminClient } from "@/lib/supabase/server"
 import { ClientMessageError } from "@/lib/client-messages/types"
 import { LINKO_PERSONA } from "@/lib/assistant/persona"
 import { loadLinkoKnowledge } from "@/lib/assistant/knowledge"
-import { buildLinkoRequest, streamLinko, LinkoUpstreamError, type LinkoStreamEvent, type LinkoUsage } from "@/lib/assistant/anthropic"
+import { buildLinkoRequest, runLinko, LinkoUpstreamError, type LinkoStreamEvent, type LinkoUsage } from "@/lib/assistant/anthropic"
+import { LINKO_TOOLS, runLinkoTool } from "@/lib/assistant/tools"
 import { finishLinkoTurn, startLinkoTurn, updateLinkoFeedback } from "@/lib/assistant/server"
 import { LINKO_MAX_OUTPUT_TOKENS, linkoApiKey, linkoDailyLimit, linkoModel } from "@/lib/assistant/config"
 
@@ -48,10 +49,11 @@ export async function POST(request: Request) {
     const payload = buildLinkoRequest({
       model, maxTokens: LINKO_MAX_OUTPUT_TOKENS, persona: LINKO_PERSONA, knowledge: loadLinkoKnowledge(),
       clientName: String((await db.from("clients").select("name").eq("id", turn.scope.client).eq("tenant_id", turn.scope.tenant).maybeSingle()).data?.name || "Cliente"),
-      now: new Date(), history: turn.history, question: turn.question,
+      now: new Date(), history: turn.history, question: turn.question, tools: LINKO_TOOLS,
     })
 
-    const events = streamLinko(apiKey, payload, fetch, request.signal)
+    // Tools only ever see the client authorized for this turn.
+    const events = runLinko(apiKey, payload, (name, input) => runLinkoTool(db, turn.scope, name, input), fetch, request.signal)
     // Wait for the first event so an upstream refusal becomes a normal JSON error, not a broken stream.
     let first: IteratorResult<LinkoStreamEvent, void>
     try { first = await events.next() } catch (error) {

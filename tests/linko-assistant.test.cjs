@@ -207,3 +207,50 @@ test('the route checks origin, sign-in and the API key, and never sends the key 
   const widget = fs.readFileSync(path.join(__dirname, '..', 'app/app/components/LinkoAssistant.tsx'), 'utf8')
   assert.doesNotMatch(widget, /ANTHROPIC|dangerouslySetInnerHTML/)
 })
+
+const tools = createLoader({ 'server-only': {} })('lib/assistant/tools.ts')
+const SHIP = { id: 's1', tracking_number: 'LTK1234567', carrier_tracking_number: 'DA123456789PT', status: 'em_transito', ops_substatus: null, recipient_name: 'Maria Silva',
+  recipient_zip4: '4800', recipient_zip3: '019', service_type: 'Linke Expresso', carrier_code: 'ctt', created_at: '2026-12-09T10:00:00Z', updated_at: '2026-12-10T09:00:00Z', buy_price: 2.1, sell_price: 4.5 }
+
+test('Linko tools only ever read the authorized client and never return prices', async () => {
+  const db = database(state => state.table === 'tracking_events' ? { data: [{ description: 'Em trânsito (Centro Operacional)', timestamp: '2026-12-10T09:00:00Z' }] }
+    : has(state, 'eq', 'client_id', CLIENT) && (has(state, 'eq', 'carrier_tracking_number', 'DA123456789PT') || state.limit === 100) ? { data: state.limit === 100 ? [SHIP] : SHIP } : { data: null })
+  const found = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'consultar_envio', { codigo: ' da123456789pt ' }))
+  assert.equal(found.encontrado, true); assert.equal(found.estado, 'Em Trânsito'); assert.equal(found.eventos.length, 1)
+  assert.doesNotMatch(JSON.stringify(found), /2\.1|4\.5|price/)
+  const shipmentQueries = db.calls.filter(c => c.table === 'shipments')
+  assert.ok(shipmentQueries.every(c => has(c, 'eq', 'client_id', CLIENT) && has(c, 'eq', 'tenant_id', T)))
+  // Another client asking for the same code gets nothing.
+  const other = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: OTHER_CLIENT }, 'consultar_envio', { codigo: 'DA123456789PT' }))
+  assert.equal(other.encontrado, false)
+  const list = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'listar_envios', { destinatario: 'maria', estado: 'Em Trânsito' }))
+  assert.equal(list.envios.length, 1); assert.equal(list.envios[0].guia, 'LTK1234567')
+  assert.match(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'consultar_envio', { codigo: "x' or 1=1" }), /Código inválido/)
+})
+
+test('runLinko answers tool calls and continues, then streams the final text', async () => {
+  const sse = events => ({ ok: true, body: new ReadableStream({ start(c) { for (const e of events) c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`)); c.close() } }) })
+  const bodies = []
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body); bodies.push(body)
+    return bodies.length === 1 ? sse([
+      { type: 'message_start', message: { usage: { input_tokens: 10 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu1', name: 'consultar_envio' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"codigo":"LTK' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '1234567"}' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+    ]) : sse([
+      { type: 'message_start', message: { usage: { input_tokens: 20 } } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Está em trânsito.' } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 7 } },
+    ])
+  }
+  const calls = []
+  const out = []
+  for await (const e of anthropic.runLinko('k', { messages: [{ role: 'user', content: 'onde está?' }], tools: [{}] }, async (n, i) => { calls.push([n, i]); return '{"estado":"Em Trânsito"}' }, fetchImpl)) out.push(e)
+  assert.deepEqual(calls, [['consultar_envio', { codigo: 'LTK1234567' }]])
+  assert.equal(out.filter(e => e.type === 'text').map(e => e.text).join(''), 'Está em trânsito.')
+  assert.equal(out.at(-1).usage.inputTokens, 30)
+  assert.deepEqual(bodies[1].messages.at(-1).content, [{ type: 'tool_result', tool_use_id: 'tu1', content: '{"estado":"Em Trânsito"}' }])
+})
