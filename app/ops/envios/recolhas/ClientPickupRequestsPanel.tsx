@@ -7,8 +7,11 @@ import { cancelClientPickupRequestAction, completeClientPickupRequestAction, lis
 import { PICKUP_CANCEL_REASON_MAX, PICKUP_REQUEST_PAGE_SIZE, formatPickupTimestamp, pickupWhen, type ClientPickupRequest, type PickupRequestPage } from "@/lib/client-pickup-requests"
 import { inputClass, primaryButton, secondaryButton } from "@/components/shipments/form/fields"
 import { PICKUP_REQUESTS_CHANGED_EVENT } from "@/lib/pickup-request-notifications"
+import { ExtrasSelect, type ExtraOption } from "@/components/shipments/ExtrasSelect"
 
-export function ClientPickupRequestsPanel({ initialPage, initialError, onSchedule }: { initialPage: PickupRequestPage; initialError?: string; onSchedule: (request: ClientPickupRequest) => void }) {
+type RequestFilters = { clientIds: string[]; dateFrom: string; dateTo: string }
+
+export function ClientPickupRequestsPanel({ initialPage, initialError, onSchedule, clientOptions = [] }: { initialPage: PickupRequestPage; initialError?: string; onSchedule: (request: ClientPickupRequest) => void; clientOptions?: ExtraOption[] }) {
   const router = useRouter()
   const [data, setData] = React.useState(initialPage)
   const [error, setError] = React.useState(initialError || "")
@@ -16,12 +19,14 @@ export function ClientPickupRequestsPanel({ initialPage, initialError, onSchedul
   const [busy, setBusy] = React.useState(false)
   const [includeCompleted, setIncludeCompleted] = React.useState(false)
   const [cancelling, setCancelling] = React.useState<string | null>(null)
+  const [filters, setFilters] = React.useState<RequestFilters>({ clientIds: [], dateFrom: "", dateTo: "" })
+  const invalidRange = Boolean(filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo)
   const lock = React.useRef(false)
-  const load = async (page = data.page, all = includeCompleted) => {
+  const load = async (page = data.page, all = includeCompleted, f = filters) => {
     if (lock.current) return
     lock.current = true; setBusy(true); setError("")
     try {
-      const result = await listClientPickupRequestsAction({ pendingOnly: !all, page })
+      const result = await listClientPickupRequestsAction({ pendingOnly: !all, page, clientIds: f.clientIds, dateFrom: f.dateFrom || undefined, dateTo: f.dateTo || undefined })
       if (result.success) { setData(result); window.dispatchEvent(new Event(PICKUP_REQUESTS_CHANGED_EVENT)); router.refresh() } else setError(result.error)
     } catch { setError("Não foi possível carregar os pedidos.") }
     finally { lock.current = false; setBusy(false) }
@@ -58,6 +63,12 @@ export function ClientPickupRequestsPanel({ initialPage, initialError, onSchedul
     } catch { setError("Não foi possível cancelar o pedido. Atualize a lista antes de repetir.") }
     finally { lock.current = false; setBusy(false) }
   }
+  const applyFilters = (patch: Partial<RequestFilters>) => {
+    const next = { ...filters, ...patch }
+    setFilters(next)
+    if (!(next.dateFrom && next.dateTo && next.dateFrom > next.dateTo)) void load(0, includeCompleted, next)
+  }
+  const filtering = filters.clientIds.length > 0 || !!filters.dateFrom || !!filters.dateTo
   const reopen = async (request: ClientPickupRequest) => {
     if (lock.current || !window.confirm("Confirma que verificou na transportadora e que não foi criada nenhuma recolha para este pedido? Só reponha pendente após esta verificação.")) return
     lock.current = true; setBusy(true); setError("")
@@ -83,7 +94,17 @@ export function ClientPickupRequestsPanel({ initialPage, initialError, onSchedul
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{notice}</p>}
     <label className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]"><input type="checkbox" checked={includeCompleted} disabled={busy} onChange={event => { setIncludeCompleted(event.target.checked); void load(0, event.target.checked) }} />Incluir pedidos efetuados e cancelados</label>
-    {!data.requests.length && !error && <p className="rounded-lg border border-[var(--border-subtle)] p-6 text-sm text-[var(--text-secondary)]">Sem pedidos pendentes dos clientes.</p>}
+    <div className="flex flex-wrap items-end gap-3">
+      <div className="flex w-56 flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]"><span>Cliente</span>
+        <ExtrasSelect label="Cliente" hint="" searchable selected={filters.clientIds} options={clientOptions} onChange={clientIds => applyFilters({ clientIds })} className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]" /></div>
+      <label className="text-xs font-semibold text-[var(--text-secondary)]">Data da recolha — desde
+        <input type="date" disabled={busy} value={filters.dateFrom} max={filters.dateTo || undefined} onChange={e => applyFilters({ dateFrom: e.target.value })} className="mt-1 block rounded-lg border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]" /></label>
+      <label className="text-xs font-semibold text-[var(--text-secondary)]">Até
+        <input type="date" disabled={busy} value={filters.dateTo} min={filters.dateFrom || undefined} onChange={e => applyFilters({ dateTo: e.target.value })} className="mt-1 block rounded-lg border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]" /></label>
+      {filtering && <button type="button" disabled={busy} onClick={() => applyFilters({ clientIds: [], dateFrom: "", dateTo: "" })} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]">Limpar filtros</button>}
+      {invalidRange && <p role="alert" className="w-full text-xs text-red-700">A data final deve ser igual ou posterior à data inicial.</p>}
+    </div>
+    {!data.requests.length && !error && <p className="rounded-lg border border-[var(--border-subtle)] p-6 text-sm text-[var(--text-secondary)]">{filtering ? "Nenhum pedido coincide com os filtros." : "Sem pedidos pendentes dos clientes."}</p>}
     {data.requests.map(request => <article key={request.id} className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[var(--text-primary)]">{request.client_name} <span className="ml-2 font-mono text-xs text-[var(--text-secondary)]">{request.reference}</span></h3><span className={`rounded-md px-2 py-1 text-xs font-medium ${request.status === "completed" ? "bg-emerald-50 text-emerald-900" : request.status === "cancelled" ? "bg-slate-100 text-slate-700" : "bg-amber-50 text-amber-900"}`}>{request.status === "processing" ? "Em tratamento — verificar resultado" : request.status === "completed" ? "Efetuado" : request.status === "cancelled" ? "Cancelado" : "Pendente"}</span></div>
       <p className="text-sm text-[var(--text-primary)]">{pickupWhen(request).label} · {request.pickup.carrier === "ctt_expresso" ? "CTT Expresso" : "Correos Express"} · {request.pickup.volumes} volume(s) · {request.pickup.weightKg} kg</p>

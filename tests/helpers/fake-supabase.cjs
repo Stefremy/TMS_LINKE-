@@ -1,6 +1,9 @@
 function readField(row, field) {
-  const [column, key] = field.split('->>')
-  return key ? row[column]?.[key] : row[column]
+  const [path, key] = field.split('->>')
+  // "details->pickup->>date" walks nested JSON like PostgREST does.
+  const [column, ...nested] = path.split('->')
+  const value = nested.reduce((current, step) => current?.[step], row[column])
+  return key ? value?.[key] : value
 }
 
 function jsonContains(value, expected) {
@@ -30,6 +33,7 @@ function fakeSupabase(tables, failure, options = {}) {
       select(projection, options) { state.projection = projection; state.count = options?.count; if (state.write) state.returnRows = true; return query },
       eq(field, value) { state.filters.push({ field, value, kind: 'eq' }); return query },
       gte(field, value) { state.filters.push({ field, value, kind: 'gte' }); return query },
+      neq(field, value) { state.filters.push({ field, value, kind: 'neq' }); return query },
       lte(field, value) { state.filters.push({ field, value, kind: 'lte' }); return query },
       ilike(field, value) { state.filters.push({ field, value, kind: 'ilike' }); return query },
       like(field, value) { state.filters.push({ field, value, kind: 'like' }); return query },
@@ -62,6 +66,7 @@ function fakeSupabase(tables, failure, options = {}) {
             const value = readField(row, filter.field)
             return filter.kind === 'contains' ? jsonContains(value, filter.value) : ['ilike', 'like'].includes(filter.kind) ? matchesLike(value, filter.value)
               : filter.kind === 'gte' ? value >= filter.value
+              : filter.kind === 'neq' ? value !== filter.value
               : filter.kind === 'lte' ? value <= filter.value
               : filter.kind === 'in' ? filter.value.includes(value)
               : filter.kind === 'is' ? (filter.value === null ? value == null : value === filter.value)

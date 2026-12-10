@@ -265,6 +265,9 @@ test("PUDO auto-notification sends order_pick_no_ctt once per parcel and skips p
       async loadPudoNotifiedMap() { return { EQ000000000PT: { notified: true, updatedAt: "x" } } },
       async setPudoShipmentNotified(key, value) { marked.push([key, value]) },
       pudoTemplateVariables: (...args) => sources.pudoTemplateVariables(...args),
+      isPudoPickupPoint: (...args) => sources.isPudoPickupPoint(...args),
+      pudoAlreadyNotified: (...args) => sources.pudoAlreadyNotified(...args),
+      async loadPudoMessagesSent() { return {} },
     },
     "./whatsapp-cloud": {
       normalizeRecipient: (p) => (p ? `351${p}` : ""),
@@ -285,6 +288,122 @@ test("PUDO auto-notification sends order_pick_no_ctt once per parcel and skips p
   const second = await runAutoNotificationByType({ type: "pudo" })
   assert.equal(second.sent, 0, "a parcel is notified once, not once a day")
   assert.equal(sends.length, 1)
+})
+
+test("instant PUDO: only the arrived shipment, only when enabled and in daytime hours", async () => {
+  const db = fakeSupabase({ whatsapp_dispatch_locks: [] }, null, { persistInserts: true })
+  const sends = []
+  let enabled = true
+  const row = (id, code) => ({ shipmentId: id, parcelId: code, providerTrackingCode: code, recipient: "Ana", sender: "Loja", finalClientPhone: "912345678", service: "Expresso", sourceSystem: "tms_linke", pickupPoint: "Ponto CTT Braga" })
+  const { notifyPudoArrivalNow } = createLoader({
+    "@/lib/supabase/server": { createAdminClient: () => db.client },
+    "./shipment-sources": {
+      async fetchNativePudoArrivals() { return { rows: [row("s1", "EQ1PT"), row("s2", "EQ2PT")] } },
+      async fetchUnifiedShipmentsForAutoNotification() { throw new Error("not used") },
+      async loadPudoNotifiedMap() { return {} },
+      async setPudoShipmentNotified() {},
+      pudoTemplateVariables: (_t, name, code, point) => [name, code, point, "."],
+      isPudoPickupPoint: (point) => /Ponto CTT/.test(point || ""),
+      pudoAlreadyNotified: (mark) => Boolean(mark?.notified),
+      async loadPudoMessagesSent() { return {} },
+    },
+    "./whatsapp-cloud": { normalizeRecipient: (p) => `351${p}`, async sendGenericTemplateMessage(input) { sends.push(input); return { ok: true, status: 200 } } },
+    "./config": { async loadCommunicationsConfig() { return { autoPudoEnabled: enabled, autoPudoTemplate: "order_pick_no_ctt", autoPudoLanguage: "en_US", autoPudoMaxSendsPerRun: 50 } } },
+  })("lib/services/communications/auto-notifier.ts")
+  const lisbon = (h) => new Date(`2026-12-10T${String(h).padStart(2, "0")}:30:00Z`) // December: Lisbon = UTC
+
+  const res = await notifyPudoArrivalNow("s2", lisbon(14))
+  assert.equal(res.sent, 1)
+  assert.deepEqual(sends.map((s) => s.bodyVariables[1]), ["EQ2PT"], "only the shipment that just arrived")
+  assert.equal((await notifyPudoArrivalNow("s2", lisbon(15))).sent, 0, "never twice for the same parcel")
+  assert.deepEqual(await notifyPudoArrivalNow("s1", lisbon(22)), { skipped: "outside_hours" })
+  assert.deepEqual(await notifyPudoArrivalNow("s1", lisbon(7)), { skipped: "outside_hours" })
+  enabled = false
+  assert.deepEqual(await notifyPudoArrivalNow("s1", lisbon(14)), { skipped: "disabled" })
+  assert.equal(sends.length, 1)
+})
+
+test("only real pickup places count as PUDO; operations centres and unknown places do not", () => {
+  const { isPudoPickupPoint, pudoPointFromDescription } = createLoader({ "@/lib/supabase/server": {} })("lib/services/communications/shipment-sources.ts")
+  for (const yes of ["Ponto CTT Cabreiros", "Loja CTT Viseu", "Loja CTT Calçadas (Barcelos)", "Cacifo Locky Loja CTT Vagos", "Cacifo Locky Estação Metro Alameda", "PONTO CTT ARCA D´ÁGUA (PORTO)"])
+    assert.equal(isPudoPickupPoint(yes), true, yes)
+  for (const no of ["Centro Operacional de Lisboa", "C.O. PALMELA", "(CO) C.O. PALMELA", "(CO) PALMELA", "CO PALMELA", "C.O PALMELA", "(CO) Loja CTT Palmela", "C. O. Maia", "Centro de Distribuição Postal Braga", "Centro Operacional Loja CTT", "Plataforma Logística Lisboa", "Rede CTT", "", undefined])
+    assert.equal(isPudoPickupPoint(no), false, String(no))
+  assert.equal(pudoPointFromDescription("Chegada à Estação de Depósito (Loja CTT Calçadas (Barcelos))"), "Loja CTT Calçadas (Barcelos)")
+  assert.equal(pudoPointFromDescription("Chegada à Estação de Depósito (Ponto CTT Cabreiros)"), "Ponto CTT Cabreiros")
+  assert.equal(pudoPointFromDescription("Evento sem local"), undefined)
+})
+
+test("an EMW at an operations centre never sends the PUDO message", async () => {
+  const db = fakeSupabase({ whatsapp_dispatch_locks: [] }, null, { persistInserts: true })
+  const sends = []
+  const sources = createLoader({ "@/lib/supabase/server": { createAdminClient: () => db.client } })("lib/services/communications/shipment-sources.ts")
+  const row = (code, point) => ({ shipmentId: code, parcelId: code, providerTrackingCode: code, recipient: "Ana", sender: "Loja", finalClientPhone: "912345678", service: "Expresso", sourceSystem: "tms_linke", pickupPoint: point })
+  const { runAutoNotificationByType } = createLoader({
+    "@/lib/supabase/server": { createAdminClient: () => db.client },
+    "./shipment-sources": { ...sources,
+      async fetchNativePudoArrivals() { return { rows: [row("EQ1PT", "Centro Operacional de Lisboa"), row("EQ2PT", undefined), row("EQ3PT", "Loja CTT Viseu")] } },
+      async loadPudoNotifiedMap() { return {} }, async setPudoShipmentNotified() {} },
+    "./whatsapp-cloud": { normalizeRecipient: (p) => `351${p}`, async sendGenericTemplateMessage(input) { sends.push(input); return { ok: true, status: 200 } } },
+    "./config": { async loadCommunicationsConfig() { return { autoPudoTemplate: "order_pick_no_ctt", autoPudoLanguage: "en_US", autoPudoMaxSendsPerRun: 50 } } },
+  })("lib/services/communications/auto-notifier.ts")
+  const res = await runAutoNotificationByType({ type: "pudo" })
+  assert.equal(res.skippedNotPickupPoint, 2)
+  assert.deepEqual(sends.map((s) => s.bodyVariables[1]), ["EQ3PT"])
+})
+
+test("PUDO is sent once per arrival: a new arrival after leaving the point (or a later manual mark) is handled", async () => {
+  const db = fakeSupabase({ whatsapp_dispatch_locks: [] }, null, { persistInserts: true })
+  const sends = []
+  let marks = {}
+  let arrival = "2026-12-10T10:00:00+00:00"
+  const sources = createLoader({ "@/lib/supabase/server": { createAdminClient: () => db.client } })("lib/services/communications/shipment-sources.ts")
+  const { runAutoNotificationByType } = createLoader({
+    "@/lib/supabase/server": { createAdminClient: () => db.client },
+    "./shipment-sources": { ...sources,
+      async fetchNativePudoArrivals() { return { rows: [{ shipmentId: "s1", parcelId: "EQ1PT", providerTrackingCode: "EQ1PT", recipient: "Ana", sender: "Loja", finalClientPhone: "912345678", service: "Expresso", sourceSystem: "tms_linke", pickupPoint: "Ponto CTT Braga", pudoArrivalAt: arrival }] } },
+      async loadPudoNotifiedMap() { return marks },
+      async setPudoShipmentNotified(key) { marks = { ...marks, [key]: { notified: true, updatedAt: new Date().toISOString() } } } },
+    "./whatsapp-cloud": { normalizeRecipient: (p) => `351${p}`, async sendGenericTemplateMessage(input) { sends.push(input); return { ok: true, status: 200 } } },
+    "./config": { async loadCommunicationsConfig() { return { autoPudoTemplate: "order_pick_no_ctt", autoPudoLanguage: "en_US", autoPudoMaxSendsPerRun: 50 } } },
+  })("lib/services/communications/auto-notifier.ts")
+  const run = () => runAutoNotificationByType({ type: "pudo" })
+
+  assert.equal((await run()).sent, 1, "first arrival")
+  assert.equal((await run()).sent, 0, "same arrival read again")
+  arrival = new Date(Date.now() + 60_000).toISOString() // left the point and arrived again
+  assert.equal((await run()).sent, 1, "new arrival is notified again")
+  assert.equal((await run()).sent, 0)
+  assert.equal(sends.length, 2)
+
+  const { pudoAlreadyNotified } = sources
+  assert.equal(pudoAlreadyNotified({ notified: true, updatedAt: "2026-12-10T12:00:00Z" }, "2026-12-10T10:00:00Z"), true, "manual notice after the arrival")
+  assert.equal(pudoAlreadyNotified({ notified: true, updatedAt: "2026-12-09T12:00:00Z" }, "2026-12-10T10:00:00Z"), false, "arrived again after the manual notice")
+  assert.equal(pudoAlreadyNotified(undefined, "2026-12-10T10:00:00Z"), false)
+  assert.equal(pudoAlreadyNotified({ notified: true, updatedAt: "2026-12-09T12:00:00Z" }, undefined), true, "unknown arrival time: keep the manual mark")
+})
+
+test("a PUDO message already in the WhatsApp log (sent by hand, table not ticked) is never sent again; a failed one is retried", async () => {
+  const db = fakeSupabase({ whatsapp_dispatch_locks: [], whatsapp_logs: [
+    { tracking_number: "EQ1PT", template_name: "order_pick_no_ctt", status: "read", created_at: "2026-12-09T20:25:00Z", source_system: "manual" },
+    { tracking_number: "EQ2PT", template_name: "order_pick_no_ctt", status: "failed", created_at: "2026-12-09T20:25:00Z", source_system: "manual" },
+    { tracking_number: "EQ3PT", template_name: "order_pick_no_ctt", status: "delivered", created_at: "2026-12-01T10:00:00Z", source_system: "manual" },
+  ] }, null, { persistInserts: true })
+  const sends = []
+  const sources = createLoader({ "@/lib/supabase/server": { createAdminClient: () => db.client } })("lib/services/communications/shipment-sources.ts")
+  const row = (code) => ({ shipmentId: code, parcelId: `LTK-${code}`, providerTrackingCode: code, recipient: "Ana", sender: "Loja", finalClientPhone: "912345678", service: "Expresso", sourceSystem: "tms_linke", pickupPoint: "Ponto CTT Braga", pudoArrivalAt: "2026-12-09T11:00:00Z" })
+  const { runAutoNotificationByType } = createLoader({
+    "@/lib/supabase/server": { createAdminClient: () => db.client },
+    "./shipment-sources": { ...sources,
+      async fetchNativePudoArrivals() { return { rows: [row("EQ1PT"), row("EQ2PT"), row("EQ3PT")] } },
+      async loadPudoNotifiedMap() { return {} }, async setPudoShipmentNotified() {} },
+    "./whatsapp-cloud": { normalizeRecipient: (p) => `351${p}`, async sendGenericTemplateMessage(input) { sends.push(input); return { ok: true, status: 200 } } },
+    "./config": { async loadCommunicationsConfig() { return { autoPudoTemplate: "order_pick_no_ctt", autoPudoLanguage: "en_US", autoPudoMaxSendsPerRun: 50 } } },
+  })("lib/services/communications/auto-notifier.ts")
+  const res = await runAutoNotificationByType({ type: "pudo" })
+  // EQ1: notified by hand after this arrival. EQ2: the manual try failed. EQ3: notified for an older arrival.
+  assert.deepEqual(sends.map((s) => s.bodyVariables[1]).sort(), ["EQ2PT", "EQ3PT"])
+  assert.equal(res.skippedAlreadySent, 1)
 })
 
 test("PUDO pickup point comes from the latest EMW tracking event", async () => {

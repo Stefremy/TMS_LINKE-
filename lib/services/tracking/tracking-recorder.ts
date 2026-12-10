@@ -60,6 +60,7 @@ export async function recordTrackingEvents(
 
   // 2. Inserir novos eventos em tracking_events com deduplicação
   let insertedCount = 0
+  let insertedPudoArrival = false
   let measurementsUpdated = false
   try {
     const { data: shipmentExists } = await supabase
@@ -111,6 +112,7 @@ export async function recordTrackingEvents(
 
         if (!insErr) {
           insertedCount++
+          if (/^emw$/i.test(evt.eventCode || "")) insertedPudoArrival = true
         } else {
           console.warn("[Tracking Recorder] Aviso ao inserir tracking_event:", insErr.message)
         }
@@ -123,6 +125,18 @@ export async function recordTrackingEvents(
 
   // 3. Atualizar espelho em audit_log foi removido para melhorar performance.
   // Os envios migraram para a tabela nativa shipments.
+
+  // 3b. Chegada a um Ponto CTT (EMW): avisar já por WhatsApp, depois de gravar o evento (traz o nome do ponto).
+  // Também uma nova chegada sem mudança de estado (EMW → EMW noutro ponto).
+  if ((statusChanged || insertedPudoArrival) && (opsSubstatus === "emw" || /dep.sito/.test(opsSubstatus))) {
+    try {
+      const { notifyPudoArrivalNow } = await import("@/lib/services/communications/auto-notifier")
+      const result = await notifyPudoArrivalNow(shipmentId)
+      if ("errors" in result && result.errors.length) console.warn("[Tracking Recorder] Aviso PUDO não enviado:", result.errors.join("; "))
+    } catch (err) {
+      console.warn("[Tracking Recorder] Falha no aviso PUDO imediato:", errorMessage(err))
+    }
+  }
 
   // 4. Disparo automático de notificações por email ao destinatário (CTT e Correos Express)
   try {

@@ -10,6 +10,7 @@ const request = { id: '44444444-4444-4444-4444-444444444444', reference: 'PR-444
 const fields = { inputClass: 'input', primaryButton: 'primary', secondaryButton: 'secondary' }
 const mocks = {
   react: React, 'react/jsx-runtime': require('react/jsx-runtime'), zod: require('zod'), 'lucide-react': require('lucide-react'),
+  '@radix-ui/react-popover': require('@radix-ui/react-popover'),
   'next/navigation': { useRouter: () => ({ refresh() {} }), usePathname: () => '/app/fixture/recolhas' },
   'next/link': { __esModule: true, default: ({ children, ...props }) => { delete props.prefetch; return React.createElement('a', props, children) } },
   '@/app/actions/client-pickup-requests': {}, '@/app/actions/client-pickup-locations': {}, '@/components/shipments/form/fields': fields,
@@ -50,7 +51,7 @@ test('the saved default address and its contact are prefilled when the client re
 test('Ops queue: pending requests can be prepared or cancelled; only a request in treatment can record a carrier reference', () => {
   const { ClientPickupRequestsPanel } = load('app/ops/envios/recolhas/ClientPickupRequestsPanel.tsx')
   const html = renderToStaticMarkup(React.createElement(ClientPickupRequestsPanel, { initialPage: page('pending'), onSchedule() {} }))
-  for (const text of ['Pedidos dos clientes (1)', 'Preparar recolha', 'Cancelar pedido', 'Porta das traseiras', '912345678']) assert.ok(html.includes(text), text)
+  for (const text of ['Pedidos dos clientes (1)', 'Preparar recolha', 'Cancelar pedido', 'Porta das traseiras', '912345678', 'Cliente', 'Data da recolha']) assert.ok(html.includes(text), text)
   for (const text of ['Marcar efetuado', 'Registar referência', 'Referência confirmada']) assert.ok(!html.includes(text), text)
   const claimed = renderToStaticMarkup(React.createElement(ClientPickupRequestsPanel, { initialPage: page('processing'), onSchedule() {} }))
   assert.match(claimed, /Em tratamento/); assert.match(claimed, /Repor pendente após verificação/); assert.match(claimed, /Registar referência/); assert.match(claimed, /Referência confirmada/)
@@ -139,7 +140,7 @@ test('the Envios pickup modal sends the primary pickup address and contact in th
 
 test('Ops prefills new bookings from the profile and uses the submitted contact for client requests', async t => {
   const slots = []; let cursor = 0; const calls = []
-  const react = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value }] }, useRef(initial) { const i = cursor++; return slots[i] ||= { current: initial } } }
+  const react = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value }] }, useRef(initial) { const i = cursor++; return slots[i] ||= { current: initial } }, useMemo: compute => compute() }
   const jsx = (type, props) => ({ type, props: props || {} })
   const isolated = createLoader({ ...mocks, react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
     '@/app/actions/ctt': { scheduleCttPickupAction: () => { throw Error('Client requests must use guarded scheduling') } },

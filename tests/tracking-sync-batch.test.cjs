@@ -88,3 +88,27 @@ test('EventosWS batch maps each object (and relabel) to its own events, ignoring
   assert.deepEqual((await CTTTrackingService.fetchRealTrackingEvents('EQ000000001PT', creds)).map(e => e.eventCode), ['EMA'])
   await assert.rejects(CTTTrackingService.fetchRealTrackingEventsBatch(Array(101).fill('EQ'), creds), /máximo 100/)
 })
+
+test('recording an EMW arrival triggers the instant PUDO notice once the event is saved; other events do not', async () => {
+  const { fakeSupabase } = require('./helpers/fake-supabase.cjs')
+  const notified = []
+  const ID = 's1'
+  const db = fakeSupabase({ shipments: [{ id: ID, tenant_id: 't', status: 'entrada_rede', ops_substatus: 'emf' }], tracking_events: [] }, null, { persistInserts: true })
+  const { recordTrackingEvents } = createLoader({
+    '@/lib/auth/context': { getTenantId: async () => 't' },
+    './carrier-measurements-store': { saveCarrierMeasurements: async () => false },
+    '@/lib/services/communications/auto-notifier': { notifyPudoArrivalNow: async (id) => {
+      notified.push([id, db.tables?.tracking_events?.length ?? null]); return { sent: 1, errors: [] } } },
+    '@/lib/email/tracking-notifications': { sendTrackingEmailNotification: async () => ({}) },
+  })('lib/services/tracking/tracking-recorder.ts')
+  const ev = (code) => ({ ...event(code), status: 'entrada_rede' })
+
+  await recordTrackingEvents(db.client, ID, { id: ID, tenant_id: 't', status: 'entrada_rede', ops_substatus: 'emf' }, [ev('EMW')])
+  assert.deepEqual(notified.map(n => n[0]), [ID])
+  await recordTrackingEvents(db.client, ID, { id: ID, tenant_id: 't', status: 'entrada_rede', ops_substatus: 'emw' }, [ev('EMW')])
+  await recordTrackingEvents(db.client, ID, { id: ID, tenant_id: 't', status: 'entrada_rede', ops_substatus: 'emw' }, [ev('EMZ')])
+  assert.equal(notified.length, 1, 'no new arrival, no notice')
+  // Moved to another point: same status (EMW) but a new arrival event.
+  await recordTrackingEvents(db.client, ID, { id: ID, tenant_id: 't', status: 'entrada_rede', ops_substatus: 'emw' }, [{ ...ev('EMW'), timestamp: '2026-12-11T09:00:00Z' }])
+  assert.equal(notified.length, 2, 'a new EMW arrival notifies again')
+})

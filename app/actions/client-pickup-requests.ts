@@ -91,15 +91,24 @@ export async function requestClientPickupAction(input: unknown, requestId: strin
   } catch (error) { return failure(error) }
 }
 
-export async function listClientPickupRequestsAction(input: { clientId?: string; pendingOnly?: boolean; page?: number } = {}) {
+export async function listClientPickupRequestsAction(input: { clientId?: string; clientIds?: string[]; dateFrom?: string; dateTo?: string; pendingOnly?: boolean; page?: number } = {}) {
   const ctx = await requireUser(PICKUP_REQUEST_PERMISSION)
   try {
     const page = input.page ?? 0
     if (!Number.isInteger(page) || page < 0 || page > 10000) throw new Error("Página inválida.")
+    const clientIds = input.clientIds ?? []
+    if (!Array.isArray(clientIds) || clientIds.length > 500 || clientIds.some(id => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id))) throw new Error("Filtro de clientes inválido.")
+    for (const date of [input.dateFrom, input.dateTo]) if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Indique datas válidas.")
+    if (input.dateFrom && input.dateTo && input.dateFrom > input.dateTo) throw new Error("A data final deve ser igual ou posterior à data inicial.")
+    // Clients only ever see their own requests, whatever filter they send.
     const clientId = ctx.role === "client" ? ctx.client_id : input.clientId
     const db = createAdminClient()
     let read = db.from("audit_log").select("id,details,created_at", { count: "exact" }).eq("tenant_id", ctx.tenant_id).eq("action", PICKUP_REQUEST_ACTION)
     if (clientId) read = read.eq("details->>client_id", clientId)
+    else if (clientIds.length) read = read.in("details->>client_id", clientIds)
+    // Requested pickup day, stored as YYYY-MM-DD, so text comparison is date order.
+    if (input.dateFrom) read = read.gte("details->pickup->>date", input.dateFrom)
+    if (input.dateTo) read = read.lte("details->pickup->>date", input.dateTo)
     if (input.pendingOnly) read = read.in("details->>status", ["pending", "processing"])
     const result = await read.order("created_at", { ascending: false }).order("id", { ascending: false }).range(page * PICKUP_REQUEST_PAGE_SIZE, (page + 1) * PICKUP_REQUEST_PAGE_SIZE - 1)
     if (result.error) throw new Error("Não foi possível carregar os pedidos de recolha.")

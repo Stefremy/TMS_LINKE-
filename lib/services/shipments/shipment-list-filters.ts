@@ -15,13 +15,15 @@ export type ShipmentListFilters = {
   destinationPostal: string
   /** Option keys separated by commas; the shipment must have every one. */
   extras: string
+  /** Client ids separated by commas; the shipment must belong to any one. */
+  client: string
 }
 export const EMPTY_SHIPMENT_FILTERS: ShipmentListFilters = {
   dateField: "pickup", dateFrom: "", dateTo: "", service: "", carrier: "", carrierOp: "eq", context: "", type: "", driver: "",
-  country: "", originPostal: "", destinationPostal: "", extras: "",
+  country: "", originPostal: "", destinationPostal: "", extras: "", client: "",
 }
 export type FilterableShipment = {
-  id?: string; created_at?: string; updated_at?: string; picked_up_at?: string | null
+  id?: string; client_id?: string | null; created_at?: string; updated_at?: string; picked_up_at?: string | null
   service_type?: string; carrier_code?: string; carrier_name?: string; carrier_tracking_number?: string | null | null
   tracking_number?: string | null; reference?: string | null; sender_name?: string; recipient_name?: string
   recipient_address?: string; recipient_country?: string; recipient_postal?: string
@@ -38,7 +40,7 @@ export function readShipmentListFilters(params: Record<string, string | string[]
   return { dateField: ["created", "updated"].includes(string("dateField")) ? string("dateField") as "created" | "updated" : "pickup",
     dateFrom: string("dateFrom"), dateTo: string("dateTo"), service: string("service"), carrier: string("carrier"),
     carrierOp: string("carrierOp") === "neq" ? "neq" : "eq", context: string("context"), type: string("type"), driver: string("driver"),
-    country: string("country"), originPostal: string("originPostal"), destinationPostal: string("destinationPostal"), extras: string("extras") }
+    country: string("country"), originPostal: string("originPostal"), destinationPostal: string("destinationPostal"), extras: string("extras"), client: string("client") }
 }
 export function shipmentFiltersError(filters: ShipmentListFilters): string | null {
   for (const date of [filters.dateFrom, filters.dateTo]) if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
@@ -80,6 +82,7 @@ export function matchesShipmentListFilters(row: FilterableShipment, filters: Shi
   if (filters.originPostal && !postalKey(`${row.sender_zip4 || ""}${row.sender_zip3 || ""}`).startsWith(postalKey(filters.originPostal))) return false
   if (filters.destinationPostal && !postalKey(`${row.recipient_zip4 || ""}${row.recipient_zip3 || ""}` || row.recipient_postal).startsWith(postalKey(filters.destinationPostal))) return false
   if (filters.extras && !filters.extras.split(",").every(key => row.extra_services?.includes(key))) return false
+  if (filters.client && !filters.client.split(",").includes(row.client_id || "")) return false
   if (filters.dateFrom || filters.dateTo) {
     const date = lisbonCalendarDate(filters.dateField === "pickup" ? row.picked_up_at : filters.dateField === "created" ? row.created_at : row.updated_at)
     if (!date || (filters.dateFrom && date < filters.dateFrom) || (filters.dateTo && date > filters.dateTo)) return false

@@ -22,6 +22,8 @@ export interface UnifiedNotificationShipmentRow {
   sourceSystem: "legacy_tms" | "tms_linke"
   /** Nome do Ponto CTT / cacifo onde a encomenda espera levantamento (evento EMW). */
   pickupPoint?: string
+  /** Time of the latest EMW (arrival at the pickup point): each new arrival is notified once. */
+  pudoArrivalAt?: string
 }
 
 export interface InteractiveShipmentRow extends UnifiedNotificationShipmentRow {
@@ -627,10 +629,11 @@ export async function fetchNativePudoArrivals(): Promise<{ rows: UnifiedNotifica
       .order("updated_at", { ascending: false })
       .limit(500)
     if (error) return { rows: [], error: error.message }
-    const points = await loadPudoPointNames((data || []).map((row) => row.id))
+    const arrivals = await loadPudoArrivals((data || []).map((row) => row.id))
     return {
       rows: (data || []).map((row) => ({
-        pickupPoint: points.get(row.id),
+        pickupPoint: arrivals.get(row.id)?.point,
+        pudoArrivalAt: arrivals.get(row.id)?.at,
         parcelId: String(row.tracking_number || "").trim(),
         providerTrackingCode: String(row.carrier_tracking_number || row.tracking_number || "").trim(),
         service: String(row.service_type || "").trim(),
@@ -653,11 +656,11 @@ export async function fetchNativePudoArrivals(): Promise<{ rows: UnifiedNotifica
   }
 }
 
-/** Último Ponto CTT (evento EMW) de cada envio, a partir de "Chegada à Estação de Depósito (Ponto CTT X)". */
-export async function loadPudoPointNames(shipmentIds: string[]): Promise<Map<string, string>> {
-  const points = new Map<string, string>()
+/** Última chegada a um Ponto CTT (evento EMW) de cada envio: local, a partir de "Chegada à Estação de Depósito (Ponto CTT X)", e hora. */
+export async function loadPudoArrivals(shipmentIds: string[]): Promise<Map<string, { point?: string; at: string }>> {
+  const arrivals = new Map<string, { point?: string; at: string }>()
   const ids = [...new Set(shipmentIds.filter(Boolean))]
-  if (!ids.length) return points
+  if (!ids.length) return arrivals
   const { data } = await createAdminClient()
     .from("tracking_events")
     .select("shipment_id, description, timestamp")
@@ -665,10 +668,68 @@ export async function loadPudoPointNames(shipmentIds: string[]): Promise<Map<str
     .eq("event_code", "EMW")
     .order("timestamp", { ascending: false })
   for (const event of data || []) {
-    const point = String(event.description || "").match(/\(([^()]+)\)\s*$/)?.[1]?.trim()
-    if (point && !points.has(event.shipment_id)) points.set(event.shipment_id, point)
+    if (!arrivals.has(event.shipment_id)) arrivals.set(event.shipment_id, { point: pudoPointFromDescription(event.description), at: String(event.timestamp || "") })
   }
+  return arrivals
+}
+
+/** Último Ponto CTT de cada envio. */
+export async function loadPudoPointNames(shipmentIds: string[]): Promise<Map<string, string>> {
+  const points = new Map<string, string>()
+  for (const [id, arrival] of await loadPudoArrivals(shipmentIds)) if (arrival.point) points.set(id, arrival.point)
   return points
+}
+
+/**
+ * Latest PUDO WhatsApp actually sent per tracking code (manual or automatic), from the message log.
+ * Manual sends from Comunicações do not always tick the PUDO table, so the log is the reliable record.
+ * Failed messages do not count: the recipient never got them.
+ */
+export async function loadPudoMessagesSent(trackingCodes: string[]): Promise<Record<string, { notified: boolean; updatedAt: string }>> {
+  const codes = [...new Set(trackingCodes.map((c) => String(c || "").trim().toUpperCase()).filter(Boolean))]
+  const sent: Record<string, { notified: boolean; updatedAt: string }> = {}
+  for (let i = 0; i < codes.length; i += 200) {
+    const { data, error } = await createAdminClient()
+      .from("whatsapp_logs")
+      .select("tracking_number, created_at, status")
+      .in("tracking_number", codes.slice(i, i + 200))
+      .ilike("template_name", "%pick%")
+      .neq("status", "failed")
+    if (error) throw new Error(`Não foi possível ler o histórico de mensagens PUDO: ${error.message}`)
+    for (const row of data || []) {
+      const key = String(row.tracking_number || "").trim().toUpperCase()
+      const at = String(row.created_at || "")
+      if (!sent[key] || at > sent[key].updatedAt) sent[key] = { notified: true, updatedAt: at }
+    }
+  }
+  return sent
+}
+
+/**
+ * A parcel marked as notified (by hand or by the system) is skipped only for arrivals up to that mark:
+ * if it leaves the pickup point and arrives again later, the new arrival is notified.
+ */
+export function pudoAlreadyNotified(mark: { notified: boolean; updatedAt: string } | undefined, arrivalAt?: string): boolean {
+  if (!mark?.notified) return false
+  const markedMs = Date.parse(mark.updatedAt), arrivalMs = Date.parse(arrivalAt || "")
+  return !Number.isFinite(markedMs) || !Number.isFinite(arrivalMs) || markedMs >= arrivalMs
+}
+
+/** "Chegada à Estação de Depósito (Loja CTT Calçadas (Barcelos))" → "Loja CTT Calçadas (Barcelos)". */
+export function pudoPointFromDescription(description: unknown): string | undefined {
+  const text = String(description || "")
+  const point = text.match(/Dep[oó]sito\s*\((.+)\)\s*$/i)?.[1] ?? text.match(/\(([^()]+)\)\s*$/)?.[1]
+  return point?.trim() || undefined
+}
+
+/**
+ * True only for places where the recipient can collect the parcel. CTT sometimes records an EMW at an
+ * operations centre; those, and any unrecognised place, must not trigger the "ready for pickup" message.
+ */
+export function isPudoPickupPoint(point: string | undefined): boolean {
+  const name = String(point || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  if (!name || /centro (operacional|de distribuicao|logistico)|\(co\)|\bc\.?\s?o\b|plataforma|armazem|\bcdp\b/.test(name)) return false
+  return /\b(ponto ctt|loja ctt|loja dos ctt|estacao de correios|posto de correios|cacifo|locky)\b/.test(name)
 }
 
 /** order_pick_up_1: nome, guia, ponto. order_pick_no_ctt: nome, guia, ponto, texto livre (".") */

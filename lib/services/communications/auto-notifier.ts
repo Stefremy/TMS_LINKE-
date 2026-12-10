@@ -3,7 +3,10 @@ import { loadCommunicationsConfig, type NotificationSourceMode } from "./config"
 import {
   fetchNativePudoArrivals,
   fetchUnifiedShipmentsForAutoNotification,
+  isPudoPickupPoint,
+  loadPudoMessagesSent,
   loadPudoNotifiedMap,
+  pudoAlreadyNotified,
   pudoTemplateVariables,
   setPudoShipmentNotified,
   type AutoNotificationType,
@@ -52,8 +55,8 @@ function buildDispatchKey(
     // Incidência: deduplicar por guia + data para não repetir no mesmo dia
     return `incidencia|${dateKey}|${identity}|${normalizedPhone}`
   }
-  // PUDO: um único aviso por guia, sem data.
-  if (type === "pudo") return `pudo|${identity}|${normalizedPhone}`
+  // PUDO: um aviso por chegada ao ponto (hora do EMW), sem data: o mesmo EMW nunca repete, uma nova chegada avisa.
+  if (type === "pudo") return `pudo|${identity}|${row.pudoArrivalAt || ""}|${normalizedPhone}`
   return `${type}|${dateKey}|${identity}|${normalizedPhone}`
 }
 
@@ -227,6 +230,8 @@ export interface AutoNotificationRunOptions {
   sourceMode?: NotificationSourceMode
   maxSendsPerRun?: number
   includeIlhas?: boolean
+  /** Restrict the run to these shipments (instant send right after a status change). */
+  shipmentIds?: string[]
 }
 
 export interface AutoNotificationPreviewItem {
@@ -296,8 +301,15 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
         sourceMode,
         config: cfg,
       })
-  // Guias já avisadas à mão na tabela PUDO de 1-clique.
+  if (options.shipmentIds) {
+    const only = new Set(options.shipmentIds)
+    unified.rows = unified.rows.filter((row) => row.shipmentId && only.has(row.shipmentId))
+  }
+  // Guias já avisadas: marcadas na tabela PUDO de 1-clique ou com mensagem PUDO no histórico do WhatsApp.
   const pudoNotified = type === "pudo" ? await loadPudoNotifiedMap() : {}
+  const pudoMessages = type === "pudo"
+    ? await loadPudoMessagesSent(unified.rows.flatMap((row) => [row.providerTrackingCode, row.parcelId]))
+    : {}
 
   const sentKeysToday = await loadExistingSentDispatchKeys(type, dateKey)
 
@@ -307,6 +319,7 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
   let skippedMissingPhone = 0
   let skippedAlreadySent = 0
   let skippedIlhas = 0
+  let skippedNotPickupPoint = 0
   let reachedCap = false
   const previewItems: AutoNotificationPreviewItem[] = []
   const errors: string[] = []
@@ -314,6 +327,11 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
   for (const row of unified.rows) {
     if (type === "em_transporte" && !includeIlhas && isIlhasService(row.service)) {
       skippedIlhas += 1
+      continue
+    }
+    // CTT sometimes logs EMW at an operations centre: the parcel is not yet collectable there.
+    if (type === "pudo" && !isPudoPickupPoint(row.pickupPoint)) {
+      skippedNotPickupPoint += 1
       continue
     }
 
@@ -325,7 +343,8 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
 
     const dispatchKey = buildDispatchKey(type, row, normalizedTo, dateKey)
     const pudoKey = String(row.providerTrackingCode || row.parcelId || "").trim().toUpperCase()
-    if ((dispatchKey && sentKeysToday.has(dispatchKey)) || (type === "pudo" && pudoNotified[pudoKey]?.notified)) {
+    if ((dispatchKey && sentKeysToday.has(dispatchKey)) || (type === "pudo" && [pudoNotified[pudoKey], pudoMessages[pudoKey], pudoMessages[String(row.parcelId || "").trim().toUpperCase()]]
+          .some((mark) => pudoAlreadyNotified(mark, row.pudoArrivalAt)))) {
       skippedAlreadySent += 1
       continue
     }
@@ -489,6 +508,7 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
     skippedAlreadySent,
     skippedMissingPhone,
     skippedIlhas,
+    skippedNotPickupPoint,
     reachedCap,
     maxSendsPerRun,
     previewItems,
@@ -498,3 +518,18 @@ export async function runAutoNotificationByType(options: AutoNotificationRunOpti
   }
 }
 
+
+/** Instant PUDO messages only in these Lisbon hours; outside them the hourly cron sends at its next run. */
+export const PUDO_INSTANT_HOURS = { from: 9, to: 21 }
+
+/**
+ * Sends the PUDO WhatsApp for one shipment as soon as tracking records its arrival at a CTT point.
+ * Same eligibility, template and once-per-parcel locks as the cron, so both can run without duplicates.
+ */
+export async function notifyPudoArrivalNow(shipmentId: string, now = new Date()) {
+  const cfg = await loadCommunicationsConfig()
+  if (!cfg.autoPudoEnabled) return { skipped: "disabled" as const }
+  const { hour } = getLisbonDateKey(now)
+  if (hour < PUDO_INSTANT_HOURS.from || hour >= PUDO_INSTANT_HOURS.to) return { skipped: "outside_hours" as const }
+  return runAutoNotificationByType({ type: "pudo", shipmentIds: [shipmentId], sourceMode: cfg.sourceMode })
+}

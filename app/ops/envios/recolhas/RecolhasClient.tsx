@@ -40,6 +40,7 @@ import { scheduleClientPickupRequestAction } from "@/app/actions/client-pickup-r
 import { ClientPickupRequestsPanel } from "./ClientPickupRequestsPanel"
 import { PICKUP_REQUESTS_CHANGED_EVENT } from "@/lib/pickup-request-notifications"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { ExtrasSelect } from "@/components/shipments/ExtrasSelect"
 
 // Field limits from CTT RecolhasWS v1.4 ("CTT API/RecolhasWS_ V1 4.pdf", error list).
 // Observations: the manual says 200, but the live WS rejects >50 (EW0074).
@@ -116,6 +117,9 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
   const [statusFilter, setStatusFilter] = React.useState<string>("all")
   const [dateFrom, setDateFrom] = React.useState("")
   const [dateTo, setDateTo] = React.useState("")
+  const [clientFilter, setClientFilter] = React.useState<string[]>([])
+  const clientOptions = React.useMemo(() => clients.map(c => ({ value: c.id, label: c.code ? `${c.code} · ${c.name}` : c.name }))
+    .sort((a, b) => a.label.localeCompare(b.label, "pt")), [clients])
   const invalidDateRange = Boolean(dateFrom && dateTo && dateFrom > dateTo)
 
   // Carrier Selection
@@ -305,6 +309,7 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
   const filteredRecolhas = recolhas.filter((r) => {
     const scheduledDate = r.scheduled_date.slice(0, 10)
     if (invalidDateRange || (dateFrom && scheduledDate < dateFrom) || (dateTo && scheduledDate > dateTo)) return false
+    if (clientFilter.length && !clientFilter.includes(r.client_id || "")) return false
     if (carrierFilter !== "all") {
       const matchesCarrier = r.carrier_code === carrierFilter || 
         (carrierFilter === "correos_express" && (r.ctt_pickup_id || "").startsWith("CEX")) ||
@@ -392,7 +397,7 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
 
       {initialError && view === "list" && <p role="alert" className="m-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{initialError} Tente novamente no separador Pesquisar.</p>}
       {clientRequestsError && view !== "requests" && <p role="alert" className="m-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{clientRequestsError} Abra Pedidos dos clientes para atualizar.</p>}
-      {view === "requests" ? <ClientPickupRequestsPanel initialPage={clientRequests} initialError={clientRequestsError} onSchedule={prepareClientRequest} /> : view === "search" ? (
+      {view === "requests" ? <ClientPickupRequestsPanel initialPage={clientRequests} initialError={clientRequestsError} onSchedule={prepareClientRequest} clientOptions={clientOptions} /> : view === "search" ? (
         <PickupSearchPanel onOpen={setOpenedPickup} onUpdated={pickup => setUpdatedPickups(previous => ({ ...previous, [pickup.id]: pickup }))} updatedPickups={updatedPickups} connections={carrierConnections.filter(c => c.carrier_code === "ctt_expresso")} />
       ) : view === "list" ? (
         /* ───── LIST VIEW ───── */
@@ -466,6 +471,10 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
           </div>
 
           <div className="flex shrink-0 flex-wrap items-end gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-6 py-3">
+            <div className="flex w-56 flex-col gap-1 text-xs font-semibold text-[var(--text-secondary)]">
+              <span>Cliente</span>
+              <ExtrasSelect label="Cliente" hint="" searchable selected={clientFilter} options={clientOptions} onChange={setClientFilter} className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]" />
+            </div>
             <label className="text-xs font-semibold text-[var(--text-secondary)]">Data de recolha — desde
               <input type="date" value={dateFrom} max={dateTo || undefined} onChange={e => setDateFrom(e.target.value)} className="mt-1 block rounded-lg border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]" />
             </label>
@@ -487,7 +496,7 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
                 <div>
                   <p className="text-base font-bold text-[var(--text-primary)]">Nenhuma recolha encontrada</p>
                   <p className="text-sm text-[var(--text-tertiary)] mt-1 max-w-sm">
-                    {searchQuery || carrierFilter !== "all" || statusFilter !== "all" || dateFrom || dateTo
+                    {searchQuery || carrierFilter !== "all" || statusFilter !== "all" || dateFrom || dateTo || clientFilter.length
                       ? "Nenhum agendamento coincide com os filtros aplicados."
                       : "Agende recolhas CTT Expresso ou Correos Express diretamente a partir deste painel."}
                   </p>

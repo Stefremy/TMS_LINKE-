@@ -17,6 +17,14 @@ test('all filters intersect, support carrier exclusion, and keep missing-driver 
  for(const status of ['cancelado','anulado'])assert.equal(match({...row,status},empty,'','Cancelado'),true)
  assert.equal(match(row,empty,'','Cancelado'),false)
 })
+test('client filter keeps shipments of any chosen client and survives the URL roundtrip',()=>{
+ assert.equal(match({...row,client_id:'c1'},{...empty,client:'c1'}),true)
+ assert.equal(match({...row,client_id:'c2'},{...empty,client:'c1,c2'}),true)
+ assert.equal(match({...row,client_id:'c3'},{...empty,client:'c1,c2'}),false)
+ assert.equal(match({...row,client_id:null},{...empty,client:'c1'}),false)
+ const filters={...empty,client:'c1,c2'}
+ assert.deepEqual(readShipmentListFilters(Object.fromEntries(new URLSearchParams(shipmentListQuery(filters,'','Todos')))),filters)
+})
 test('date ranges are inclusive in Lisbon, use the selected field, and never treat label creation as collection',()=>{
  assert.equal(match(row,{...empty,dateFrom:'2026-10-29',dateTo:'2026-10-29'}),true)
  assert.equal(match({...row,picked_up_at:null},{...empty,dateFrom:'2026-10-29'}),false)

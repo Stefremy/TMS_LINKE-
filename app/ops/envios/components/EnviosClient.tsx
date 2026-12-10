@@ -216,8 +216,10 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
   const facets = viewMode === "envios" ? filterFacets || buildShipmentFilterFacets(envios.map(item => item.rawShipment || {}))
     : buildShipmentFilterFacets(recolhas.map(item => item.rawShipment || {}))
   const filteredEnvios = viewMode === "envios" ? envios : dataSource.filter(item =>
-    matchesShipmentListFilters(item.rawShipment || {}, { ...filters, country: "", originPostal: "", destinationPostal: "", extras: "" }, searchQuery, "Todos"))
+    matchesShipmentListFilters(item.rawShipment || {}, { ...filters, country: "", originPostal: "", destinationPostal: "", extras: "", client: "" }, searchQuery, "Todos"))
   const dateError = shipmentFiltersError(filters)
+  const clientOptions = React.useMemo(() => clients.map(c => ({ value: c.id, label: c.name }))
+    .sort((a, b) => a.label.localeCompare(b.label, "pt")), [clients])
 
   return (
     <>
@@ -394,6 +396,10 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
               </select>
             </label>
             {viewMode === "envios" && <>
+              <div className="flex w-52 flex-col gap-1 font-semibold text-[var(--text-secondary)]">
+                <span>Cliente</span>
+                <ExtrasSelect label="Cliente" hint="" searchable selected={filters.client ? filters.client.split(",") : []} options={clientOptions} onChange={ids => setFilters(prev => ({ ...prev, client: ids.join(",") }))} className="border border-[var(--border-strong)] rounded-md px-2 py-1.5 focus:outline-none focus:border-[var(--accent)] bg-[var(--surface-bg)] text-[var(--text-primary)]" />
+              </div>
               <label className="flex w-44 flex-col gap-1 font-semibold text-[var(--text-secondary)]">
                 País Destino
                 <CountrySelect aria-label="País Destino" emptyLabel="Todos" value={filters.country} onValueChange={country => setFilters(prev => ({ ...prev, country }))} className="border border-[var(--border-strong)] rounded-md px-2 py-1.5 focus:outline-none focus:border-[var(--accent)] bg-[var(--surface-bg)] text-[var(--text-primary)]" />

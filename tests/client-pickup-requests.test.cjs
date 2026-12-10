@@ -128,6 +128,27 @@ test('invalid, forged and suspended requests cannot be saved', async () => {
   }
 })
 
+test('Ops filters requests by several clients and by requested pickup date; a client cannot widen its own scope', async () => {
+  const h = harness(); await h.request()
+  const base = h.tables.audit_log[0]
+  const C = '66666666-6666-6666-6666-666666666666'
+  const add = (id, client, date) => h.tables.audit_log.push({ ...base, id, details: { ...base.details, id, client_id: client, pickup: { ...base.details.pickup, date } } })
+  base.details.pickup.date = '2026-12-05'
+  add('77777777-7777-7777-7777-777777777777', B, '2026-12-10')
+  add('88888888-8888-8888-8888-888888888888', C, '2026-12-20')
+  h.staff()
+  const ids = result => result.requests.map(r => r.id).sort()
+  assert.equal((await h.api.listClientPickupRequestsAction({ clientIds: [B, C] })).total, 2)
+  assert.deepEqual(ids(await h.api.listClientPickupRequestsAction({ clientIds: [C] })), ['88888888-8888-8888-8888-888888888888'])
+  assert.deepEqual(ids(await h.api.listClientPickupRequestsAction({ dateFrom: '2026-12-06', dateTo: '2026-12-20' })), ['77777777-7777-7777-7777-777777777777', '88888888-8888-8888-8888-888888888888'])
+  assert.deepEqual(ids(await h.api.listClientPickupRequestsAction({ clientIds: [A, B], dateTo: '2026-12-09' })), [ID])
+  for (const bad of [{ clientIds: ['x'] }, { dateFrom: '05/12/2026' }, { dateFrom: '2026-12-20', dateTo: '2026-12-01' }])
+    assert.equal((await h.api.listClientPickupRequestsAction(bad)).success, false)
+  const client = harness(); await client.request()
+  client.tables.audit_log.push({ ...client.tables.audit_log[0], id: OTHER, details: { ...client.tables.audit_log[0].details, id: OTHER, client_id: C } })
+  assert.deepEqual(ids(await client.api.listClientPickupRequestsAction({ clientIds: [C] })), [ID])
+})
+
 test('client listing is paginated, ignores a foreign client override and redacts Ops processing and actors', async () => {
   const h = harness(); await h.request()
   const original = h.tables.audit_log[0]
