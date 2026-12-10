@@ -5,9 +5,13 @@ import { MessageCircle, Send, ThumbsDown, ThumbsUp, Users, X } from 'lucide-reac
 import { UnreadBadge } from '@/components/client-chat/NewMessagePopup'
 import { useChatPanel } from '@/components/client-chat/useChatPanel'
 import { useClientScope } from './ClientScope'
+import { LinkoShipmentCard, type LinkoCardDone } from './LinkoShipmentCard'
+import type { LinkoCard } from '@/lib/assistant/tools'
 
 type Mood = 'awake' | 'falling' | 'asleep' | 'waking'
-type Msg = { role: 'user' | 'assistant'; text: string; id?: string; rating?: 1 | -1 | 0; pending?: boolean }
+type Msg = { role: 'user' | 'assistant'; text: string; id?: string; rating?: 1 | -1 | 0; pending?: boolean; card?: LinkoCard; done?: LinkoCardDone }
+/** The server sends a draft-shipment / price card after this character (see /api/assistente). */
+const CARD_SEPARATOR = '\u001e'
 type Saved = { conversationId: string; messages: Msg[] }
 
 const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
@@ -196,9 +200,12 @@ export function LinkoAssistant() {
         const { value, done } = await reader.read()
         if (done) break
         answer += decoder.decode(value, { stream: true })
-        update({ text: answer })
+        update({ text: answer.split(CARD_SEPARATOR)[0] })
       }
-      update({ text: answer.trim() || 'Desculpe, não consegui responder. Tente reformular a pergunta.', pending: false, id })
+      const [reply, cardJson] = answer.split(CARD_SEPARATOR)
+      let card: LinkoCard | undefined
+      try { card = cardJson ? JSON.parse(cardJson) as LinkoCard : undefined } catch { card = undefined }
+      update({ text: reply.trim() || (card ? 'Confira os dados no cartão abaixo.' : 'Desculpe, não consegui responder. Tente reformular a pergunta.'), pending: false, id, card })
     } catch (e) {
       setMessages(list => list.slice(0, -1))
       setError(e instanceof Error ? e.message : 'O Linko não conseguiu responder. Tente novamente.')
@@ -276,6 +283,7 @@ export function LinkoAssistant() {
             {messages.map((m, i) => (
               <div key={i} className={m.role === 'user' ? 'flex justify-end' : ''}>
                 <Bubble role={m.role}>{m.pending && !m.text ? <Typing /> : m.role === 'assistant' ? <RichText text={m.text} /> : m.text}</Bubble>
+                {m.card && <LinkoShipmentCard card={m.card} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />}
                 {m.role === 'assistant' && m.id && !m.pending && (
                   <div className="mt-1 flex gap-1 pl-1">
                     <button type="button" aria-label="Resposta útil" aria-pressed={m.rating === 1} onClick={() => rate(i, 1)} className={`rounded p-1 ${m.rating === 1 ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}`}><ThumbsUp className="h-3.5 w-3.5" /></button>

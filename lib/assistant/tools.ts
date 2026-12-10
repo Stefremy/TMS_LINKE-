@@ -8,6 +8,8 @@ import { isPartiallyPaid } from "@/lib/billing/partial-payments"
 import { PICKUP_REQUEST_ACTION, pickupWhen } from "@/lib/pickup-request-notifications"
 import type { BillingStatement } from "@/lib/billing/types"
 import type { ClientPickupRequest } from "@/lib/client-pickup-requests"
+import { normalizeOrderPostal } from "@/lib/ecommerce/order-shipment-prefill"
+import { requiresShipmentDimensions } from "@/lib/services/shipments/parcel-dimensions"
 
 /**
  * Read-only tools Linko may call. Every query is bound to the client authorized for this chat
@@ -47,6 +49,25 @@ export const LINKO_TOOLS = [
     input_schema: { type: "object", properties: { limite: { type: "integer", minimum: 1, maximum: 10 } } },
   },
   {
+    name: "preparar_envio",
+    description: "Prepara um NOVO envio com os dados que o cliente escreveu. Não cria nada: mostra ao cliente um cartão com os dados e o preço, e só o cliente, depois de conferir, carrega em «Emitir etiqueta». Usa só dados que o cliente escreveu; nunca inventes nem completes moradas, códigos postais ou telefones. Só Portugal e Espanha.",
+    input_schema: { type: "object", properties: {
+      nome: { type: "string", description: "Nome do destinatário" }, morada: { type: "string" }, codigo_postal: { type: "string" }, localidade: { type: "string" },
+      pais: { type: "string", enum: ["PT", "ES"] }, telefone: { type: "string" }, email: { type: "string" },
+      peso_kg: { type: "number" }, volumes: { type: "integer", minimum: 1, maximum: 20 }, cobranca_eur: { type: "number", description: "Valor à cobrança, se houver" },
+      comprimento_cm: { type: "number" }, largura_cm: { type: "number" }, altura_cm: { type: "number" },
+      referencia: { type: "string" }, observacoes: { type: "string" },
+    } },
+  },
+  {
+    name: "simular_preco",
+    description: "Simula o preço de um envio com a tabela deste cliente. Mostra um cartão com os serviços disponíveis e os preços; tu não sabes nem dizes valores.",
+    input_schema: { type: "object", properties: {
+      codigo_postal: { type: "string" }, pais: { type: "string", enum: ["PT", "ES"] }, peso_kg: { type: "number" }, volumes: { type: "integer", minimum: 1, maximum: 20 },
+      cobranca_eur: { type: "number" }, comprimento_cm: { type: "number" }, largura_cm: { type: "number" }, altura_cm: { type: "number" },
+    }, required: ["codigo_postal", "peso_kg"] },
+  },
+  {
     name: "consultar_recolhas",
     description: "Pedidos de recolha deste cliente (mais recentes primeiro): dia e período, estado, transportadora e referência.",
     input_schema: { type: "object", properties: { limite: { type: "integer", minimum: 1, maximum: 10 } } },
@@ -83,9 +104,51 @@ async function shipmentByCode(db: SupabaseClient, scope: LinkoToolScope, code: s
   return null
 }
 
-/** Runs one tool call and returns its result as compact JSON text for the model. */
-export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, name: string, input: unknown): Promise<string> {
+/** Draft shown in the chat card. It is only a proposal: the browser prices it and the client emits it through the normal form action. */
+export type LinkoDraft = { recipientName: string; recipientAddress: string; recipientPostal: string; recipientCity: string; recipientCountry: "PT" | "ES"
+  recipientPhone: string; recipientEmail: string; weightKg: number; volumesCount: number; lengthCm: number; widthCm: number; heightCm: number
+  codValue: number; reference: string; observations: string }
+export type LinkoCard = { kind: "envio" | "preco"; draft: LinkoDraft }
+
+const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : ""
+const amount = (value: unknown, max: number) => { const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? Math.min(Math.round(n * 1000) / 1000, max) : 0 }
+
+/** Builds the card for preparar_envio / simular_preco, or lists what is still missing. */
+export function linkoDraft(name: string, args: Record<string, unknown>): { card?: LinkoCard; missing: string[] } {
+  const country = args.pais === "ES" ? "ES" : "PT"
+  const draft: LinkoDraft = {
+    recipientName: text(args.nome, 100), recipientAddress: text(args.morada, 200), recipientCity: text(args.localidade, 100), recipientCountry: country,
+    recipientPostal: normalizeOrderPostal(text(args.codigo_postal, 20), country), recipientPhone: text(args.telefone, 22), recipientEmail: text(args.email, 120),
+    weightKg: amount(args.peso_kg, 2000), volumesCount: Math.min(Math.max(Number.parseInt(String(args.volumes ?? 1), 10) || 1, 1), 20),
+    lengthCm: amount(args.comprimento_cm, 500), widthCm: amount(args.largura_cm, 300), heightCm: amount(args.altura_cm, 300),
+    codValue: Math.round(amount(args.cobranca_eur, 100000) * 100) / 100, reference: text(args.referencia, 100), observations: text(args.observacoes, 500),
+  }
+  const missing: string[] = []
+  const postalOk = country === "PT" ? /^\d{4}-\d{3}$/.test(draft.recipientPostal) : /^\d{5}$/.test(draft.recipientPostal)
+  if (!postalOk) missing.push(country === "PT" ? "código postal completo (0000-000)" : "código postal (5 dígitos)")
+  if (!draft.weightKg) missing.push("peso em kg")
+  // Islands and Spain are priced by real measurements (see no-bulk-island rule): never assume them.
+  if (requiresShipmentDimensions(country, draft.recipientPostal) && !(draft.lengthCm && draft.widthCm && draft.heightCm)) missing.push("medidas da caixa (comprimento, largura e altura em cm)")
+  if (name === "preparar_envio") {
+    if (!draft.recipientName) missing.push("nome do destinatário")
+    if (!draft.recipientAddress) missing.push("morada")
+    if (!draft.recipientCity) missing.push("localidade")
+    if (!draft.recipientPhone && !draft.recipientEmail) missing.push("telefone ou email do destinatário")
+  }
+  return missing.length ? { missing } : { missing, card: { kind: name === "preparar_envio" ? "envio" : "preco", draft } }
+}
+
+/** Runs one tool call and returns its result as compact JSON text for the model. `onCard` receives a card to show under the answer. */
+export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, name: string, input: unknown, onCard?: (card: LinkoCard) => void): Promise<string> {
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
+  if (name === "preparar_envio" || name === "simular_preco") {
+    const { card, missing } = linkoDraft(name, args)
+    if (!card) return JSON.stringify({ cartao_mostrado: false, faltam: missing, nota: "Pede ao cliente só o que falta, numa frase. Não inventes." })
+    onCard?.(card)
+    return JSON.stringify({ cartao_mostrado: true, nota: name === "preparar_envio"
+      ? "O cartão com os dados e o preço aparece por baixo da tua resposta. Diz numa frase curta para conferir os dados e escolher o serviço, e carregar em «Emitir etiqueta». Não digas preços nem que o envio já foi criado."
+      : "O cartão com os serviços e os preços aparece por baixo da tua resposta. Diz numa frase curta que os preços estão no cartão. Não digas valores." })
+  }
   if (name === "consultar_envio") {
     const code = String(args.codigo || "").replace(/\s+/g, "").toUpperCase()
     if (!/^[A-Z0-9-]{4,40}$/.test(code)) return JSON.stringify({ erro: "Código inválido. Peça ao cliente o número da guia." })

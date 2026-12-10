@@ -247,6 +247,32 @@ test('invoice and pickup tools only read the authorized client', async () => {
   }
 })
 
+test('Linko drafts never invent data and only become a card when complete', async () => {
+  const db = database(() => ({ data: null }))
+  const ask = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'preparar_envio', { nome: 'João Silva', peso_kg: 2 }))
+  assert.equal(ask.cartao_mostrado, false)
+  assert.ok(ask.faltam.some(f => /código postal/.test(f)) && ask.faltam.includes('morada') && ask.faltam.some(f => /telefone/.test(f)))
+  let card = null
+  const ok = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'preparar_envio',
+    { nome: 'João Silva', morada: 'Rua X 10', codigo_postal: '4000 123', localidade: 'Porto', telefone: '912345678', peso_kg: '2,5', cobranca_eur: 35 }, c => { card = c }))
+  assert.equal(ok.cartao_mostrado, true)
+  assert.equal(card.kind, 'envio'); assert.equal(card.draft.recipientPostal, '4000-123'); assert.equal(card.draft.weightKg, 2.5); assert.equal(card.draft.codValue, 35)
+  assert.equal(db.calls.length, 0) // drafting reads and writes nothing
+  // Islands are priced by real measurements: never assumed.
+  const island = tools.linkoDraft('simular_preco', { codigo_postal: '9000-100', peso_kg: 5 })
+  assert.equal(island.card, undefined); assert.ok(island.missing.some(f => /medidas/.test(f)))
+  assert.equal(tools.linkoDraft('simular_preco', { codigo_postal: '9000-100', peso_kg: 5, comprimento_cm: 30, largura_cm: 20, altura_cm: 10 }).card.kind, 'preco')
+})
+
+test('the route strips the card separator from model text and the widget only emits after a checked confirmation', () => {
+  const route = fs.readFileSync(path.join(__dirname, '..', 'app/api/assistente/route.ts'), 'utf8')
+  assert.match(route, /replaceAll\(LINKO_CARD_SEPARATOR, ""\)/)
+  const card = fs.readFileSync(path.join(__dirname, '..', 'app/app/components/LinkoShipmentCard.tsx'), 'utf8')
+  assert.match(card, /if \(!checked \|\| busy \|\| done \|\| !services\) return/)
+  assert.match(card, /submitShipmentFormAction\(/)
+  assert.match(card, /draft\.codValue > 0 && !cod/)
+})
+
 test('runLinko answers tool calls and continues, then streams the final text', async () => {
   const sse = events => ({ ok: true, body: new ReadableStream({ start(c) { for (const e of events) c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`)); c.close() } }) })
   const bodies = []

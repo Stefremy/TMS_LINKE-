@@ -5,7 +5,7 @@ import { ClientMessageError } from "@/lib/client-messages/types"
 import { LINKO_PERSONA } from "@/lib/assistant/persona"
 import { loadLinkoKnowledge } from "@/lib/assistant/knowledge"
 import { buildLinkoRequest, runLinko, LinkoUpstreamError, type LinkoStreamEvent, type LinkoUsage } from "@/lib/assistant/anthropic"
-import { LINKO_TOOLS, runLinkoTool } from "@/lib/assistant/tools"
+import { LINKO_TOOLS, runLinkoTool, type LinkoCard } from "@/lib/assistant/tools"
 import { finishLinkoTurn, startLinkoTurn, updateLinkoFeedback } from "@/lib/assistant/server"
 import { LINKO_MAX_OUTPUT_TOKENS, linkoApiKey, linkoDailyLimit, linkoModel } from "@/lib/assistant/config"
 
@@ -14,6 +14,7 @@ export const maxDuration = 60
 
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" }
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers })
+const LINKO_CARD_SEPARATOR = "\u001e"
 const UNAVAILABLE = "O Linko está indisponível de momento. Tente mais tarde ou fale com a equipa Linke."
 
 async function readBody(request: Request): Promise<Record<string, unknown> | Response> {
@@ -53,7 +54,8 @@ export async function POST(request: Request) {
     })
 
     // Tools only ever see the client authorized for this turn.
-    const events = runLinko(apiKey, payload, (name, input) => runLinkoTool(db, turn.scope, name, input), fetch, request.signal)
+    let card: LinkoCard | null = null
+    const events = runLinko(apiKey, payload, (name, input) => runLinkoTool(db, turn.scope, name, input, next => { card = next }), fetch, request.signal)
     // Wait for the first event so an upstream refusal becomes a normal JSON error, not a broken stream.
     let first: IteratorResult<LinkoStreamEvent, void>
     try { first = await events.next() } catch (error) {
@@ -72,7 +74,7 @@ export async function POST(request: Request) {
         let answer = ""
         let usage: LinkoUsage | null = null
         const handle = (event: LinkoStreamEvent) => {
-          if (event.type === "text") { answer += event.text; controller.enqueue(encoder.encode(event.text)) }
+          if (event.type === "text") { const t = event.text.replaceAll(LINKO_CARD_SEPARATOR, ""); answer += t; controller.enqueue(encoder.encode(t)) }
           else if (event.type === "done") usage = event.usage
         }
         try {
@@ -83,6 +85,8 @@ export async function POST(request: Request) {
           const note = "\n\n(A resposta foi interrompida. Tente novamente.)"
           controller.enqueue(encoder.encode(note))
         } finally {
+          // A card (draft shipment / price simulation) follows the text after a record separator; the widget splits it off.
+          if (card) controller.enqueue(encoder.encode(`${LINKO_CARD_SEPARATOR}${JSON.stringify(card)}`))
           await finishLinkoTurn(db, turn, messageId, answer, usage, model).catch(error => console.error("[linko] save", error))
           controller.close()
         }
