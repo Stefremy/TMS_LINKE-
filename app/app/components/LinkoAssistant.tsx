@@ -289,7 +289,7 @@ export function LinkoAssistant() {
           onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onDragStart={e => e.preventDefault()}
           aria-label={panel.open ? 'Fechar o Linko' : teamUnread > 0 ? `${teamUnread} mensagens novas da equipa Linke` : sleeping ? 'Acordar o Linko, assistente virtual' : 'Abrir o Linko, assistente virtual'}
           title={sleeping ? 'O Linko está a dormir. Clique para o acordar. Arraste para mudar de sítio.' : 'Linko, assistente virtual. Arraste para mudar de sítio.'}
-          className="relative block h-[120px] w-[120px] cursor-pointer touch-none select-none rounded-2xl drop-shadow-[0_6px_10px_rgba(0,0,0,0.25)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)]">
+          className="relative block h-[140px] w-[120px] cursor-pointer touch-none select-none rounded-2xl drop-shadow-[0_6px_10px_rgba(0,0,0,0.25)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)]">
           {reduced ? (
             // eslint-disable-next-line @next/next/no-img-element -- static frame for reduced motion
             <img src={still} alt="" className="h-full w-full object-contain" />
