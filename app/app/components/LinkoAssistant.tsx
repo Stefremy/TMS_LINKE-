@@ -18,7 +18,7 @@ const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
 }
 const MOODS = Object.keys(CLIPS) as Mood[]
 /** Page inactivity before Linko falls asleep. */
-const IDLE_MS = 45_000
+const IDLE_MS = 20_000
 const SUGGESTIONS = ['Como crio um envio?', 'Como ligo a minha loja Shopify?', 'O que significa "Aguarda Entrada"?']
 const storageKey = (clientId: string) => `linko:${clientId}`
 
