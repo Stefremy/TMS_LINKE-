@@ -54,7 +54,7 @@ function showPrintTabLoading(tab: Window) {
     style.textContent = "@keyframes spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){div{animation:none!important}}"
     const text = doc.createElement("p")
     text.style.cssText = "margin:0;font-size:15px;font-weight:600"
-    text.textContent = "A emitir a guia e a preparar a etiqueta…"
+    text.textContent = "A emitir a etiqueta…"
     const hint = doc.createElement("p")
     hint.style.cssText = "margin:0;font-size:13px;color:#71717a"
     hint.textContent = "A impressão abre automaticamente. Não feche este separador."
@@ -275,7 +275,7 @@ export function ShipmentForm({ role: requestedRole, client, initialValues, onCre
     setStep(stepForField(field)); focusField(field)
   })
   const next = () => { if (step !== REVIEW_STEP) return void goToStep(step + 1); openTabsForEmission(); void submit() }
-  const nextLabel = step === REVIEW_STEP ? quote.requiresQuotation ? "Pedir cotação" : printsLater ? "Emitir guia (imprimir depois)" : "Emitir guia" : "Continuar"
+  const nextLabel = step === REVIEW_STEP ? quote.requiresQuotation ? "Pedir cotação" : printsLater ? "Emitir etiqueta (imprimir depois)" : "Emitir etiqueta" : "Continuar"
   const rootError = form.formState.errors.root?.message || resource.error
   const progress = (step + 1) / SHIPMENT_STEPS.length * 100
 

@@ -109,7 +109,7 @@ test('the air request uses the general 90 estimate for every client and never li
  const html=renderToStaticMarkup(React.createElement(InternationalAirRequestForm,props))
  assert.match(html,/aria-label="Pedido de envio internacional aéreo"/);assert.match(html,/Enviar pedido de cotação/)
  assert.match(html,/36,66/);assert.match(html,/disponibilidade do transporte aéreo serão confirmados/)
- assert.doesNotMatch(html,/Emitir guia|Rever pedido|criar-guia|9187|9876|COD|name="codValue"/)
+ assert.doesNotMatch(html,/Emitir guia|Emitir etiqueta|Rever pedido|criar-guia|9187|9876|COD|name="codValue"/)
  const unpriced=renderToStaticMarkup(React.createElement(InternationalAirRequestForm,{...props,initialValues:{...initialValues,recipientCountry:'BR',recipientPostal:'01310-200'}}))
  assert.match(unpriced,/Preço sob consulta/);assert.match(unpriced,/Enviar pedido de cotação/)
  const unauthorized=renderToStaticMarkup(React.createElement(InternationalAirRequestForm,{...props,client:{...client,assigned_linke_service_ids:[]}}))
