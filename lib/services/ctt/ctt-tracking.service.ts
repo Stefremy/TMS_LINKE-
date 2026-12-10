@@ -120,13 +120,34 @@ export class CTTTrackingService {
    * Consulta o endpoint EventosWS Oficial dos CTT para ler o histórico de rastreio.
    */
   static async fetchRealTrackingEvents(
-    trackingNumber: string, 
+    trackingNumber: string,
     credentials: { client_number: string, auth_id: string, contract_number?: string, environment?: string }
   ): Promise<ParsedTrackingEvent[]> {
+    const byNumber = await this.fetchRealTrackingEventsBatch([trackingNumber], credentials)
+    return byNumber.get(trackingNumber) || []
+  }
+
+  /** Máximo de objetos por pedido segundo o manual EventosWS. */
+  static readonly MAX_OBJECTS_PER_REQUEST = 100
+
+  /**
+   * Consulta vários objetos num único pedido EventosWS (até 100).
+   * Devolve um mapa nº de objeto → eventos; objetos sem eventos ou inválidos ficam de fora.
+   */
+  static async fetchRealTrackingEventsBatch(
+    trackingNumbers: string[],
+    credentials: { client_number: string, auth_id: string, contract_number?: string, environment?: string },
+    timeoutMs?: number
+  ): Promise<Map<string, ParsedTrackingEvent[]>> {
+    const byNumber = new Map<string, ParsedTrackingEvent[]>()
+    if (trackingNumbers.length === 0) return byNumber
+    if (trackingNumbers.length > this.MAX_OBJECTS_PER_REQUEST) {
+      throw new Error(`EventosWS aceita no máximo ${this.MAX_OBJECTS_PER_REQUEST} objetos por pedido.`)
+    }
     try {
       const client = new CTTSoapClient()
       const isProd = credentials.environment === "production"
-      const endpoint = isProd 
+      const endpoint = isProd
          ? "http://cttexpressows.ctt.pt/CTTEWSPool/EventosWS.svc"
          : "http://cttexpressows.qa.ctt.pt/CTTEWSPool/EventosWS.svc"
 
@@ -134,7 +155,7 @@ export class CTTTrackingService {
         <tem:GetEventosObjectos_V3 xmlns:tem="http://tempuri.org/">
           <tem:ID>${CTTSoapClient.escapeXml(credentials.auth_id)}</tem:ID>
           <tem:NObjectos xmlns:arr="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
-             <arr:string>${CTTSoapClient.escapeXml(trackingNumber)}</arr:string>
+             ${trackingNumbers.map(n => `<arr:string>${CTTSoapClient.escapeXml(n)}</arr:string>`).join("")}
           </tem:NObjectos>
         </tem:GetEventosObjectos_V3>
       `
@@ -142,30 +163,39 @@ export class CTTTrackingService {
       const response = await client.callSoap({
         endpoint,
         action: "http://tempuri.org/IEventosWS/GetEventosObjectos_V3",
-        soapBodyXml: bodyXml
+        soapBodyXml: bodyXml,
+        timeoutMs,
       })
 
       const result = response?.GetEventosObjectos_V3Response?.GetEventosObjectos_V3Result
 
-      // Verificar se houve erros ao nível do WCF
+      // Erros (ex.: objeto inválido) não anulam os restantes objetos do mesmo pedido.
       if (result?._erros?.string) {
          const errs = Array.isArray(result._erros.string) ? result._erros.string : [result._erros.string]
-         if (errs.length > 0) {
-            console.warn("EventosWS retornou erros:", errs)
-            // Se o objecto for inválido, devolvemos vazio
-            return []
-         }
+         if (errs.length > 0) console.warn("EventosWS retornou erros:", errs)
       }
 
       const objectsData = result?._Objectos?.DadosObjectos_V3BE
-      if (!objectsData) return []
+      if (!objectsData) return byNumber
 
       const objList = Array.isArray(objectsData) ? objectsData : [objectsData]
-      const objInfo = objList.find((o) => o._NObjecto === trackingNumber || o._NRelable === trackingNumber)
-      if (!objInfo || !objInfo._Eventos?.DadosEventos_V3BE) return []
+      for (const objInfo of objList) {
+        if (!objInfo?._Eventos?.DadosEventos_V3BE) continue
+        const events = this.parseObjectEvents(objInfo._Eventos.DadosEventos_V3BE)
+        for (const key of [objInfo._NObjecto, objInfo._NRelable]) {
+          if (key && trackingNumbers.includes(key)) byNumber.set(key, events)
+        }
+      }
+      return byNumber
 
-      const evtData = objInfo._Eventos.DadosEventos_V3BE
-      const evts = Array.isArray(evtData) ? evtData : [evtData]
+    } catch (error) {
+      console.warn("Erro ao ler API EventosWS:", errorMessage(error))
+      throw new Error(`Erro ao contactar EventosWS CTT: ${errorMessage(error)}`)
+    }
+  }
+
+  private static parseObjectEvents(evtData: unknown): ParsedTrackingEvent[] {
+      const evts = (Array.isArray(evtData) ? evtData : [evtData]) as Record<string, string | undefined>[]
 
       return evts.map((evt) => {
          const code = evt._CodigoEvento || ""
@@ -187,10 +217,5 @@ export class CTTTrackingService {
          const loc = evt._DescricaoNoEvento || "Rede CTT"
          return { ...this.parseEvent(code, reason, sit, loc, date), measurements: parseCttMeasurements(evt) }
       })
-
-    } catch (error) {
-      console.warn("Erro ao ler API EventosWS:", errorMessage(error))
-      throw new Error(`Erro ao contactar EventosWS CTT: ${errorMessage(error)}`)
-    }
   }
 }

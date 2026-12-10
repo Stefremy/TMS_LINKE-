@@ -3,12 +3,25 @@ import { errorMessage } from "@/lib/errors"
 import { CarrierProvider, ShipmentInput, ShipmentResult, PickupInput, PickupResult, TrackingResult, type Address } from './types'
 import { CTTShipmentService, CTTPickupService, CTTTrackingService, CTTConnectionCredentials, CTTAddressData, CTTShipmentData } from '../ctt'
 import type { CTTSpecialService } from '../ctt/ctt-types'
+import type { ParsedTrackingEvent } from '../ctt/ctt-tracking.service'
 import { validateCttExportDetails } from '../ctt/export-details'
 import { getCttShipmentLabels } from '../ctt/shipment-label'
 import { combineCarrierLabels } from '../shipments/label-bundle'
 import { isCodDestinationAvailable } from '@/lib/pricing/cod-destination-rates'
 import { getCttRecipientContactError } from '../ctt/recipient-contact'
 import { validateParcelDimensions } from '../shipments/parcel-dimensions'
+
+export function toCttTrackingEvents(events: ParsedTrackingEvent[]): NonNullable<TrackingResult["events"]> {
+  return events.map((e) => ({
+    status: e.tmsStatus || "pendente",
+    description: e.eventName || "Evento CTT",
+    date: e.timestamp,
+    location: e.location,
+    isFinal: e.isTerminal,
+    code: e.eventCode,
+    rawEvent: e
+  }))
+}
 
 export class CttProvider implements CarrierProvider {
   private creds!: CTTConnectionCredentials
@@ -203,18 +216,7 @@ export class CttProvider implements CarrierProvider {
   async getTracking(trackingNumber: string): Promise<TrackingResult> {
     try {
       const events = await CTTTrackingService.fetchRealTrackingEvents(trackingNumber, this.creds)
-      return {
-        success: true,
-        events: events.map((e) => ({
-          status: e.tmsStatus || "pendente",
-          description: e.eventName || "Evento CTT",
-          date: e.timestamp,
-          location: e.location,
-          isFinal: e.isTerminal,
-          code: e.eventCode,
-          rawEvent: e
-        }))
-      }
+      return { success: true, events: toCttTrackingEvents(events) }
     } catch (err) {
       return { success: false, error: errorMessage(err) }
     }

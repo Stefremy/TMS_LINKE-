@@ -4,9 +4,9 @@ import { errorMessage } from "@/lib/errors"
 import { createAdminClient } from "@/lib/supabase/server"
 import { isCorreosShipment } from "../shipments/shipment-utils"
 import { fetchCorreosTrackingEvents } from "./correos-tracking-sync"
-import { fetchCttTrackingEvents } from "./ctt-tracking-sync"
+import { fetchCttTrackingEvents, fetchCttTrackingEventsBatch } from "./ctt-tracking-sync"
 import { recordTrackingEvents } from "./tracking-recorder"
-import { TrackingSyncResult } from "./types"
+import { NormalizedTrackingEvent, TrackingSyncResult } from "./types"
 
 export interface SyncOptions {
   skipAuth?: boolean
@@ -202,13 +202,15 @@ export async function syncShipmentTracking(
 export async function syncAllActiveShipmentsTracking(
   options: { skipAuth?: boolean } = {}
 ): Promise<{ success: boolean; count: number; errors: string[] }> {
+  const startedAt = Date.now()
+  const pastDeadline = () => Date.now() - startedAt > SYNC_ALL_DEADLINE_MS
   const supabase = createAdminClient()
   const errors: string[] = []
 
   // 1. Obter todos os envios não terminados diretamente via admin client
   const { data: activeShipments, error: fetchErr } = await supabase
     .from("shipments")
-    .select("id, tracking_number, carrier_tracking_number, carrier_code, service_type, status")
+    .select(SYNC_ALL_SELECT_COLS)
     .not("status", "in", '("entregue","cancelado","devolvido")')
 
   if (fetchErr) {
@@ -217,30 +219,70 @@ export async function syncAllActiveShipmentsTracking(
   }
 
   let syncedCount = 0
-  const shipmentsToSync = activeShipments || []
-
-  for (const s of shipmentsToSync) {
-    const trk = s.carrier_tracking_number || s.tracking_number || s.id
-    if (!trk && !s.id) continue
-
-    try {
-      const res = await syncShipmentTracking(
-        { shipmentId: s.id, trackingNumber: trk },
-        { skipAuth: true }
-      )
-      if (res.success) {
-        syncedCount++
-      } else if (res.error) {
-        errors.push(`Envio ${s.tracking_number || s.id}: ${res.error}`)
-      }
-    } catch (err) {
-      errors.push(`Envio ${s.tracking_number || s.id}: ${errorMessage(err) || "Erro desconhecido"}`)
-    }
+  const label = (s: Partial<ShipmentRecord>) => s.tracking_number || s.id
+  const correos: Partial<ShipmentRecord>[] = []
+  const cttByNumber = new Map<string, Partial<ShipmentRecord>[]>()
+  for (const s of (activeShipments || []) as Partial<ShipmentRecord>[]) {
+    if (s.ops_substatus === "tracking_fedex_externo") continue
+    const trk = (s.carrier_tracking_number || s.tracking_number || "").trim()
+    if (isCorreosShipment(s) || /^\d{16}$/.test(trk)) { correos.push(s); continue }
+    // Números LTK internos ainda não têm objeto CTT: a CTT não os conhece.
+    if (!trk || /^(LTK|LKT)/.test(trk)) continue
+    cttByNumber.set(trk, [...(cttByNumber.get(trk) || []), s])
   }
+
+  // 2. CTT: um pedido por cada 100 objetos em vez de um pedido por envio.
+  let cttEvents = new Map<string, NormalizedTrackingEvent[]>()
+  try {
+    cttEvents = await fetchCttTrackingEventsBatch([...cttByNumber.keys()], { timeoutMs: CTT_BATCH_TIMEOUT_MS })
+  } catch (err) {
+    errors.push(`CTT: ${errorMessage(err) || "Falha na comunicação com a CTT Expresso"}`)
+  }
+  const withoutEvents = [...cttByNumber.keys()].filter(n => !cttEvents.has(n)).length
+  if (cttEvents.size > 0 && withoutEvents > 0) errors.push(`${withoutEvents} envio(s) CTT ainda sem eventos.`)
+
+  const cttWork = [...cttEvents].flatMap(([number, events]) => (cttByNumber.get(number) || []).map(s => ({ s, events })))
+  await runWithConcurrency(cttWork, RECORD_CONCURRENCY, async ({ s, events }) => {
+    if (pastDeadline()) return
+    try {
+      const res = await recordTrackingEvents(supabase, s.id!, s, events)
+      if (res.success) syncedCount++
+      else if (res.error) errors.push(`Envio ${label(s)}: ${res.error}`)
+    } catch (err) {
+      errors.push(`Envio ${label(s)}: ${errorMessage(err) || "Erro desconhecido"}`)
+    }
+  })
+
+  // 3. Correos Express: sem pedido em lote, mantém a sincronização por envio.
+  await runWithConcurrency(correos, RECORD_CONCURRENCY, async (s) => {
+    if (pastDeadline()) return
+    try {
+      const res = await syncShipmentTracking({ shipmentId: s.id, trackingNumber: s.carrier_tracking_number || s.tracking_number || undefined, shipment: s }, { skipAuth: true })
+      if (res.success) syncedCount++
+      else if (res.error) errors.push(`Envio ${label(s)}: ${res.error}`)
+    } catch (err) {
+      errors.push(`Envio ${label(s)}: ${errorMessage(err) || "Erro desconhecido"}`)
+    }
+  })
+
+  if (pastDeadline()) errors.push("Tempo limite atingido: os restantes envios ficam para a próxima execução.")
 
   return {
     success: true,
     count: syncedCount,
     errors,
   }
+}
+
+const SYNC_ALL_SELECT_COLS = "id, tenant_id, client_id, tracking_number, carrier_tracking_number, carrier_code, service_type, status, ops_substatus, recipient_phone, recipient_email, recipient_name, updated_at, created_at"
+// The cron route allows 60s: stop starting new work well before Vercel kills the run.
+const SYNC_ALL_DEADLINE_MS = 45_000
+const CTT_BATCH_TIMEOUT_MS = 20_000
+const RECORD_CONCURRENCY = 10
+
+/** Runs fn over items with at most `limit` in flight. */
+export async function runWithConcurrency<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const worker = async () => { while (next < items.length) await fn(items[next++]) }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
 }

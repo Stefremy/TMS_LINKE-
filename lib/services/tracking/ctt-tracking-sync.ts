@@ -1,7 +1,9 @@
 
 import { errorMessage } from "@/lib/errors"
-import { CttProvider } from "../carriers/ctt-provider"
+import { CttProvider, toCttTrackingEvents } from "../carriers/ctt-provider"
 import { resolveCttCredentials } from "../carriers/credentials"
+import type { TrackingResult } from "../carriers/types"
+import { CTTTrackingService } from "../ctt/ctt-tracking.service"
 import { CTTConnectionCredentials } from "../ctt/ctt-types"
 import { NormalizedTrackingEvent, NormalizedTmsStatus, TmsDisplayStatus } from "./types"
 
@@ -30,7 +32,46 @@ export async function fetchCttTrackingEvents(
       }
     }
 
-    const events: NormalizedTrackingEvent[] = trackResult.events.map((e) => {
+    return {
+      success: true,
+      events: normalizeCttEvents(trackResult.events),
+    }
+  } catch (err) {
+    console.error("[CTT Tracking Sync] Erro:", errorMessage(err) || err)
+    return {
+      success: false,
+      events: [],
+      error: errorMessage(err) || "Falha na comunicação com a CTT Expresso",
+    }
+  }
+}
+
+/**
+ * Consulta vários objetos CTT com um pedido por cada 100 números.
+ * Números sem eventos ficam fora do mapa; uma falha de rede rejeita a promessa.
+ */
+export async function fetchCttTrackingEventsBatch(
+  trackingNumbers: string[],
+  options: { credentials?: CTTConnectionCredentials; timeoutMs?: number } = {}
+): Promise<Map<string, NormalizedTrackingEvent[]>> {
+  const creds = options.credentials || (await resolveCttCredentials())
+  const size = CTTTrackingService.MAX_OBJECTS_PER_REQUEST
+  const chunks: string[][] = []
+  for (let i = 0; i < trackingNumbers.length; i += size) chunks.push(trackingNumbers.slice(i, i + size))
+
+  const results = await Promise.all(chunks.map(chunk =>
+    CTTTrackingService.fetchRealTrackingEventsBatch(chunk, creds, options.timeoutMs)))
+  const byNumber = new Map<string, NormalizedTrackingEvent[]>()
+  for (const result of results) {
+    for (const [number, parsed] of result) {
+      if (parsed.length > 0) byNumber.set(number, normalizeCttEvents(toCttTrackingEvents(parsed)))
+    }
+  }
+  return byNumber
+}
+
+function normalizeCttEvents(trackEvents: NonNullable<TrackingResult["events"]>): NormalizedTrackingEvent[] {
+    const events: NormalizedTrackingEvent[] = trackEvents.map((e) => {
       const rawEvent = e.rawEvent as Partial<import("../ctt/ctt-tracking.service").ParsedTrackingEvent> | undefined
       const rawStatus = (e.status || "em_transito").toLowerCase()
       // Normalizar para o enum PostgreSQL
@@ -66,17 +107,5 @@ export async function fetchCttTrackingEvents(
 
     // Ordenar cronologicamente do mais antigo para o mais recente
     events.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
-
-    return {
-      success: true,
-      events,
-    }
-  } catch (err) {
-    console.error("[CTT Tracking Sync] Erro:", errorMessage(err) || err)
-    return {
-      success: false,
-      events: [],
-      error: errorMessage(err) || "Falha na comunicação com a CTT Expresso",
-    }
-  }
+    return events
 }
