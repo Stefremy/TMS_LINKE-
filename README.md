@@ -25,3 +25,15 @@ Configurar `CTT_WEBHOOK_SECRET` com um valor aleatório forte no ambiente de pro
 `npx tsc --noEmit` verifica os tipos; `npm run build` verifica a compilação. `npm run lint` assinala problemas preexistentes que devem ser corrigidos por módulos.
 
 `npm run test:security` executa testes isolados de autorização de PDFs financeiros e tarifação de envios, sem chamadas às integrações reais. Ver [alterações de segurança de 13-10-2026](docs/SECURITY_HARDENING_2026-10-13.md) para impacto, verificações antes do deploy e trabalho restante.
+
+## Linko (assistente virtual da Área do Cliente)
+
+O Linko responde a dúvidas dos clientes sobre o TMS com o Claude (modelo `claude-haiku-5-5`), através de `/api/assistente`.
+
+- **Ativar:** aplicar a migração `20261210120000_linko_assistant.sql` e definir `ANTHROPIC_API_KEY` no Vercel. Opcionais: `ASSISTANT_MODEL` e `ASSISTANT_DAILY_LIMIT` (50 perguntas por utilizador em 24 horas, por defeito). Sem chave, o Linko responde que está indisponível.
+- **O que sabe:** os ficheiros em `knowledge/` (ver `knowledge/README.md`). As regras de comportamento estão em `lib/assistant/persona.ts`. O Linko não tem acesso aos dados da conta do cliente.
+- **Custos:** persona e conhecimento ficam em cache durante 1 hora; só são reenviadas as últimas 10 mensagens da conversa e cada resposta tem no máximo 700 tokens.
+- **Rever:** as conversas ficam em `assistant_conversations` e `assistant_messages` (com 👍/👎 em `rating`, consumo de tokens e `handed_off_at` quando o cliente pede a equipa). Por exemplo, as respostas com 👎 da última semana:
+  `select m.created_at, q.body as pergunta, m.body as resposta from assistant_messages m join lateral (select body from assistant_messages q where q.conversation_id = m.conversation_id and q.role = 'user' and q.created_at < m.created_at order by q.created_at desc limit 1) q on true where m.rating = -1 and m.created_at > now() - interval '7 days' order by m.created_at desc;`
+- **Testes:** `npm run test:assistant`.
+- **Animações:** `public/linko/` (feitas com Remotion a partir da mascote; WebM e MP4 de 360 px, mais imagens paradas para quem prefere menos movimento).

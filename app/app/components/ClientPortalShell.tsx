@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/toaster"
 import { ConfirmDialogHost } from "@/components/ui/confirm-dialog"
 import type { requirePortalStore } from "@/lib/client-portal/access"
 import { ClientChatBubble } from "./ClientChatBubble"
+import { LinkoAssistant } from "./LinkoAssistant"
 import { ClientScopeProvider } from "./ClientScope"
 import { ClientAnnouncements } from "./ClientAnnouncements"
 import { ClientMessagesProvider } from "./ClientMessages"
@@ -92,6 +93,7 @@ export function ClientPortalShell({ children, store, isSuspended = false, access
       </div>
       <Toaster />
       <ConfirmDialogHost />
+      <LinkoAssistant />
       <ClientChatBubble />
     </div>
     </ClientMessagesProvider>

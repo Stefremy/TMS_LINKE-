@@ -1,0 +1,209 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { createLoader } = require('./helpers/load-typescript.cjs')
+
+const T = '11111111-1111-4111-8111-111111111111'
+const CLIENT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const OTHER_CLIENT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const USER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const CONV = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const MSG = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+
+const load = createLoader({ 'node:fs': fs, 'node:path': path })
+const anthropic = load('lib/assistant/anthropic.ts')
+const server = load('lib/assistant/server.ts')
+const { loadLinkoKnowledge, LINKO_KNOWLEDGE_MAX_CHARS } = load('lib/assistant/knowledge.ts')
+const { LINKO_PERSONA } = load('lib/assistant/persona.ts')
+const config = load('lib/assistant/config.ts')
+
+const ctx = (role = 'client', client_id = CLIENT) => ({ user: { id: USER }, role, tenant_id: T, client_id, colaborador_id: null, permissions: [] })
+
+// Records every query; `answer(state)` decides what each one returns. No network, no database.
+function database(answer) {
+  const calls = []
+  return {
+    calls,
+    from(table) {
+      const state = { table, op: 'select', filters: [] }
+      const q = {
+        select(cols, opts) { if (state.op === 'select') { state.cols = cols; state.opts = opts } return q },
+        insert(value) { state.op = 'insert'; state.value = value; return q },
+        update(value) { state.op = 'update'; state.value = value; return q },
+        eq(f, v) { state.filters.push(['eq', f, v]); return q },
+        gte(f, v) { state.filters.push(['gte', f, v]); return q },
+        is(f, v) { state.filters.push(['is', f, v]); return q },
+        order() { return q }, limit(n) { state.limit = n; return q },
+        maybeSingle() { state.single = true; return q }, single() { state.single = true; return q },
+        then(resolve, reject) { calls.push(state); return Promise.resolve(answer(state)).then(resolve, reject) },
+      }
+      return q
+    },
+  }
+}
+const has = (state, op, field, value) => state.filters.some(([o, f, v]) => o === op && f === field && v === value)
+
+test('request caches persona and knowledge together, and keeps turns valid', () => {
+  const body = anthropic.buildLinkoRequest({
+    model: 'claude-haiku-5-5', maxTokens: 700, persona: 'P', knowledge: 'K', clientName: 'Loja "X"\nY', now: new Date('2026-12-10T12:00:00Z'),
+    history: [
+      { role: 'assistant', content: 'stray greeting' },
+      { role: 'user', content: 'a' }, { role: 'assistant', content: 'b' },
+      { role: 'user', content: 'unanswered' },
+    ],
+    question: 'nova pergunta',
+  })
+  assert.equal(body.stream, true)
+  assert.equal(body.system.length, 3)
+  assert.equal(body.system[0].cache_control, undefined)
+  assert.deepEqual(body.system[1].cache_control, { type: 'ephemeral', ttl: '1h' })
+  assert.match(body.system[1].text, /K$/)
+  assert.equal(body.system[2].cache_control, undefined)
+  assert.doesNotMatch(body.system[2].text, /"X"|\n/)
+  assert.deepEqual(body.messages.map(m => m.role), ['user', 'assistant', 'user'])
+  assert.equal(body.messages.at(-1).content, 'nova pergunta')
+})
+
+function sse(events) {
+  const text = events.map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('')
+  return new ReadableStream({ start(c) { const bytes = new TextEncoder().encode(text); for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.slice(i, i + 7)); c.close() } })
+}
+
+test('stream yields text and usage from the Messages API events', async () => {
+  let sent
+  const fetchImpl = async (url, init) => {
+    sent = { url, init }
+    return new Response(sse([
+      { type: 'message_start', message: { usage: { input_tokens: 40, cache_read_input_tokens: 3000, cache_creation_input_tokens: 0, output_tokens: 1 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Olá, ' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'sou o Linko.' } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } },
+      { type: 'message_stop' },
+    ]), { status: 200 })
+  }
+  let text = '', done
+  for await (const event of anthropic.streamLinko('key', { a: 1 }, fetchImpl)) {
+    if (event.type === 'text') text += event.text
+    else done = event
+  }
+  assert.equal(sent.url, 'https://api.anthropic.com/v1/messages')
+  assert.equal(sent.init.headers['x-api-key'], 'key')
+  assert.equal(text, 'Olá, sou o Linko.')
+  assert.deepEqual(done.usage, { inputTokens: 40, outputTokens: 9, cacheReadTokens: 3000, cacheWriteTokens: 0 })
+  assert.equal(done.stopReason, 'end_turn')
+})
+
+test('an API refusal surfaces as an upstream error before any text', async () => {
+  const fetchImpl = async () => new Response('{"type":"error","error":{"type":"overloaded_error"}}', { status: 529 })
+  const events = anthropic.streamLinko('key', {}, fetchImpl)
+  await assert.rejects(events.next(), error => error instanceof anthropic.LinkoUpstreamError && error.status === 529)
+})
+
+test('knowledge pack loads every topic except the README and stays small', () => {
+  const knowledge = loadLinkoKnowledge(path.join(__dirname, '..', 'knowledge'))
+  const files = fs.readdirSync(path.join(__dirname, '..', 'knowledge')).filter(f => f.endsWith('.md') && f !== 'README.md')
+  assert.ok(files.length >= 5)
+  for (const file of files) assert.match(knowledge, new RegExp(`nome="${file.replace('.', '\\.')}"`))
+  assert.doesNotMatch(knowledge, /Este README não é enviado/)
+  assert.ok(knowledge.length < LINKO_KNOWLEDGE_MAX_CHARS / 2, 'knowledge pack is getting large')
+  assert.doesNotMatch(knowledge, /(sk-ant-|ck_[0-9a-f]{20}|cs_[0-9a-f]{20}|shpat_[0-9a-f]{10})/)
+})
+
+test('persona keeps the safety rules', () => {
+  for (const rule of [/português de Portugal/, /Nunca inventes/, /palavras-passe/, /Falar com a equipa/, /assistente virtual \(IA\)/]) assert.match(LINKO_PERSONA, rule)
+})
+
+test('config falls back to safe defaults', () => {
+  assert.equal(config.linkoModel({}), 'claude-haiku-5-5')
+  assert.equal(config.linkoModel({ ASSISTANT_MODEL: ' claude-sonnet-5-5 ' }), 'claude-sonnet-5-5')
+  assert.equal(config.linkoDailyLimit({}), 50)
+  assert.equal(config.linkoDailyLimit({ ASSISTANT_DAILY_LIMIT: 'x' }), 50)
+  assert.equal(config.linkoDailyLimit({ ASSISTANT_DAILY_LIMIT: '99999' }), 1000)
+  assert.equal(config.linkoApiKey({ ANTHROPIC_API_KEY: '  ' }), null)
+})
+
+function turnDb({ asked = 0, conversation = null, history = [] } = {}) {
+  return database(state => {
+    if (state.table === 'clients') return { data: has(state, 'eq', 'id', CLIENT) ? { id: CLIENT } : null, error: null }
+    if (state.table === 'assistant_messages' && state.opts?.head) return { count: asked, error: null }
+    if (state.table === 'assistant_conversations' && state.op === 'select') return { data: conversation, error: null }
+    if (state.table === 'assistant_conversations' && state.op === 'insert') return { data: { id: CONV }, error: null }
+    if (state.table === 'assistant_messages' && state.op === 'select') return { data: history, error: null }
+    return { data: null, error: null }
+  })
+}
+
+test('a new question opens a conversation and is stored for this user and client', async () => {
+  const db = turnDb()
+  const turn = await server.startLinkoTurn(db, ctx(), { clientId: CLIENT, message: '  Como crio um envio?  ' }, 50)
+  assert.equal(turn.conversationId, CONV)
+  assert.equal(turn.question, 'Como crio um envio?')
+  assert.deepEqual(turn.history, [])
+  const count = db.calls.find(c => c.opts?.head)
+  assert.ok(has(count, 'eq', 'user_id', USER) && has(count, 'eq', 'role', 'user') && count.filters.some(f => f[0] === 'gte'))
+  const stored = db.calls.find(c => c.table === 'assistant_messages' && c.op === 'insert')
+  assert.deepEqual(stored.value, { tenant_id: T, conversation_id: CONV, client_id: CLIENT, user_id: USER, role: 'user', body: 'Como crio um envio?' })
+})
+
+test('history is read only from the user\'s own conversation, oldest first', async () => {
+  const db = turnDb({ conversation: { id: CONV }, history: [{ role: 'assistant', body: 'b' }, { role: 'user', body: 'a' }] })
+  const turn = await server.startLinkoTurn(db, ctx(), { clientId: CLIENT, conversationId: CONV, message: 'e agora?' }, 50)
+  assert.deepEqual(turn.history, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }])
+  const lookup = db.calls.find(c => c.table === 'assistant_conversations' && c.op === 'select')
+  assert.ok(has(lookup, 'eq', 'user_id', USER) && has(lookup, 'eq', 'client_id', CLIENT) && has(lookup, 'eq', 'tenant_id', T))
+  assert.equal(db.calls.find(c => c.table === 'assistant_messages' && c.op === 'select' && !c.opts?.head).limit, 10)
+})
+
+test('someone else\'s conversation id starts a new conversation instead', async () => {
+  const db = turnDb({ conversation: null })
+  const turn = await server.startLinkoTurn(db, ctx(), { clientId: CLIENT, conversationId: CONV, message: 'olá' }, 50)
+  assert.ok(db.calls.some(c => c.table === 'assistant_conversations' && c.op === 'insert'))
+  assert.deepEqual(turn.history, [])
+})
+
+test('daily limit, access and input are enforced before anything is stored', async () => {
+  await assert.rejects(server.startLinkoTurn(turnDb({ asked: 50 }), ctx(), { clientId: CLIENT, message: 'olá' }, 50), e => e.status === 429)
+  await assert.rejects(server.startLinkoTurn(turnDb(), ctx('client', OTHER_CLIENT), { clientId: CLIENT, message: 'olá' }, 50), e => e.status === 403)
+  await assert.rejects(server.startLinkoTurn(turnDb(), null, { clientId: CLIENT, message: 'olá' }, 50), e => e.status === 401)
+  await assert.rejects(server.startLinkoTurn(turnDb(), ctx(), { clientId: CLIENT, message: '   ' }, 50), e => e.status === 400)
+  await assert.rejects(server.startLinkoTurn(turnDb(), ctx(), { clientId: CLIENT, message: 'x'.repeat(1501) }, 50), e => e.status === 400)
+  for (const db of [turnDb({ asked: 50 }), turnDb()]) {
+    await server.startLinkoTurn(db, ctx('client', OTHER_CLIENT), { clientId: CLIENT, message: 'olá' }, 50).catch(() => {})
+    assert.ok(!db.calls.some(c => c.op === 'insert'))
+  }
+})
+
+test('answers are saved with token usage; ratings only touch the user\'s own answers', async () => {
+  const db = database(() => ({ data: null, error: null }))
+  const turn = { scope: { tenant: T, client: CLIENT, user: USER }, conversationId: CONV, history: [], question: 'q' }
+  await server.finishLinkoTurn(db, turn, MSG, ' Resposta ', { inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4 }, 'claude-haiku-5-5')
+  const saved = db.calls.find(c => c.op === 'insert').value
+  assert.equal(saved.id, MSG); assert.equal(saved.role, 'assistant'); assert.equal(saved.body, 'Resposta'); assert.equal(saved.cache_read_tokens, 3)
+
+  const rated = database(() => ({ data: null, error: null }))
+  await server.updateLinkoFeedback(rated, ctx(), { messageId: MSG, rating: -1 })
+  const update = rated.calls[0]
+  assert.deepEqual(update.value, { rating: -1 })
+  assert.ok(has(update, 'eq', 'user_id', USER) && has(update, 'eq', 'role', 'assistant') && has(update, 'eq', 'tenant_id', T))
+  await assert.rejects(server.updateLinkoFeedback(rated, ctx(), { messageId: MSG, rating: 5 }), e => e.status === 400)
+  await assert.rejects(server.updateLinkoFeedback(rated, null, { messageId: MSG, rating: 1 }), e => e.status === 401)
+})
+
+test('migration keeps the Linko tables away from browser roles', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'supabase/migrations/20261210120000_linko_assistant.sql'), 'utf8')
+  for (const table of ['assistant_conversations', 'assistant_messages']) {
+    assert.match(sql, new RegExp(`ALTER TABLE public\\.${table} ENABLE ROW LEVEL SECURITY`))
+    assert.match(sql, new RegExp(`REVOKE ALL ON public\\.${table} FROM PUBLIC, anon, authenticated`))
+  }
+})
+
+test('the route checks origin, sign-in and the API key, and never sends the key to the browser', () => {
+  const route = fs.readFileSync(path.join(__dirname, '..', 'app/api/assistente/route.ts'), 'utf8')
+  assert.match(route, /request\.headers\.get\("origin"\) !== new URL\(request\.url\)\.origin/)
+  assert.match(route, /getAuthContext\(\)/)
+  assert.match(route, /linkoApiKey\(\)/)
+  const widget = fs.readFileSync(path.join(__dirname, '..', 'app/app/components/LinkoAssistant.tsx'), 'utf8')
+  assert.doesNotMatch(widget, /ANTHROPIC|dangerouslySetInnerHTML/)
+})

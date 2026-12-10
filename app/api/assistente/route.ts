@@ -1,0 +1,109 @@
+import { randomUUID } from "node:crypto"
+import { getAuthContext } from "@/lib/auth/context"
+import { createAdminClient } from "@/lib/supabase/server"
+import { ClientMessageError } from "@/lib/client-messages/types"
+import { LINKO_PERSONA } from "@/lib/assistant/persona"
+import { loadLinkoKnowledge } from "@/lib/assistant/knowledge"
+import { buildLinkoRequest, streamLinko, LinkoUpstreamError, type LinkoStreamEvent, type LinkoUsage } from "@/lib/assistant/anthropic"
+import { finishLinkoTurn, startLinkoTurn, updateLinkoFeedback } from "@/lib/assistant/server"
+import { LINKO_MAX_OUTPUT_TOKENS, linkoApiKey, linkoDailyLimit, linkoModel } from "@/lib/assistant/config"
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 60
+
+const headers = { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" }
+const reply = (body: unknown, status = 200) => Response.json(body, { status, headers })
+const UNAVAILABLE = "O Linko está indisponível de momento. Tente mais tarde ou fale com a equipa Linke."
+
+async function readBody(request: Request): Promise<Record<string, unknown> | Response> {
+  if (request.headers.get("origin") !== new URL(request.url).origin) return reply({ error: "Origem não autorizada." }, 403)
+  const raw = await request.text()
+  if (raw.length > 8000) return reply({ error: "Mensagem demasiado longa." }, 400)
+  try {
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error()
+    return parsed
+  } catch { return reply({ error: "Pedido inválido." }, 400) }
+}
+
+function failure(error: unknown) {
+  if (error instanceof ClientMessageError) return reply({ error: error.message }, error.status)
+  console.error("[linko]", error)
+  return reply({ error: UNAVAILABLE }, 503)
+}
+
+/** Ask Linko. Answers as a plain-text stream; headers carry the conversation and answer ids. */
+export async function POST(request: Request) {
+  const body = await readBody(request)
+  if (body instanceof Response) return body
+  const apiKey = linkoApiKey()
+  if (!apiKey) return reply({ error: UNAVAILABLE }, 503)
+
+  try {
+    const ctx = await getAuthContext()
+    if (!ctx) return reply({ error: "Inicie sessão para usar o Linko." }, 401)
+    const db = createAdminClient()
+    const turn = await startLinkoTurn(db, ctx, body, linkoDailyLimit())
+    const model = linkoModel()
+    const payload = buildLinkoRequest({
+      model, maxTokens: LINKO_MAX_OUTPUT_TOKENS, persona: LINKO_PERSONA, knowledge: loadLinkoKnowledge(),
+      clientName: String((await db.from("clients").select("short_name, name").eq("id", turn.scope.client).maybeSingle()).data?.short_name || "Cliente"),
+      now: new Date(), history: turn.history, question: turn.question,
+    })
+
+    const events = streamLinko(apiKey, payload, fetch, request.signal)
+    // Wait for the first event so an upstream refusal becomes a normal JSON error, not a broken stream.
+    let first: IteratorResult<LinkoStreamEvent, void>
+    try { first = await events.next() } catch (error) {
+      if (error instanceof LinkoUpstreamError) {
+        console.error("[linko] upstream", error.status, error.message)
+        const busy = error.status === 429 || error.status === 529
+        return reply({ error: busy ? "O Linko está com muitos pedidos. Tente daqui a um minuto." : UNAVAILABLE }, 503)
+      }
+      throw error
+    }
+
+    const messageId = randomUUID()
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        let answer = ""
+        let usage: LinkoUsage | null = null
+        const handle = (event: LinkoStreamEvent) => {
+          if (event.type === "text") { answer += event.text; controller.enqueue(encoder.encode(event.text)) }
+          else if (event.type === "done") usage = event.usage
+        }
+        try {
+          if (!first.done) handle(first.value)
+          for await (const event of events) handle(event)
+        } catch (error) {
+          console.error("[linko] stream", error)
+          const note = "\n\n(A resposta foi interrompida. Tente novamente.)"
+          controller.enqueue(encoder.encode(note))
+        } finally {
+          await finishLinkoTurn(db, turn, messageId, answer, usage, model).catch(error => console.error("[linko] save", error))
+          controller.close()
+        }
+      },
+    })
+    return new Response(stream, {
+      headers: {
+        ...headers,
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Linko-Conversation": turn.conversationId,
+        "X-Linko-Message": messageId,
+      },
+    })
+  } catch (error) { return failure(error) }
+}
+
+/** Rate an answer ({ messageId, rating: 1 | -1 | 0 }) or record a hand-off ({ action: "handoff", conversationId }). */
+export async function PATCH(request: Request) {
+  const body = await readBody(request)
+  if (body instanceof Response) return body
+  try {
+    const ctx = await getAuthContext()
+    await updateLinkoFeedback(createAdminClient(), ctx, body)
+    return reply({ ok: true })
+  } catch (error) { return failure(error) }
+}

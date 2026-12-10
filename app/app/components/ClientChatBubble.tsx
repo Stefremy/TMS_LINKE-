@@ -36,8 +36,17 @@ export function ClientChatBubble() {
     return () => clearInterval(timer)
   }, [open, check])
 
+  // Linko's "Falar com a equipa" opens this chat; opening Linko closes it, so the two panels never overlap.
+  const { show, hide } = panel
+  useEffect(() => {
+    const open = () => { show(); setPopup('') }
+    window.addEventListener('linke:open-team-chat', open)
+    window.addEventListener('linke:close-team-chat', hide)
+    return () => { window.removeEventListener('linke:open-team-chat', open); window.removeEventListener('linke:close-team-chat', hide) }
+  }, [show, hide])
+
   const dismiss = useCallback(() => setPopup(''), [])
-  const toggle = () => { panel.toggle(); setPopup('') }
+  const toggle = () => { if (!panel.open) window.dispatchEvent(new Event('linke:close-linko')); panel.toggle(); setPopup('') }
 
   return (
     <div className="fixed bottom-20 right-4 z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-6 lg:right-6">
