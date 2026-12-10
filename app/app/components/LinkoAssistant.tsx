@@ -1,7 +1,7 @@
 'use client'
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Send, ThumbsDown, ThumbsUp, Users, X } from 'lucide-react'
+import { MessageCircle, Send, ThumbsDown, ThumbsUp, Users, X } from 'lucide-react'
 import { useChatPanel } from '@/components/client-chat/useChatPanel'
 import { useClientScope } from './ClientScope'
 
@@ -225,7 +225,7 @@ export function LinkoAssistant() {
         <button type="button" onClick={clickLinko} aria-expanded={panel.open}
           aria-label={panel.open ? 'Fechar o Linko' : sleeping ? 'Acordar o Linko, assistente virtual' : 'Abrir o Linko, assistente virtual'}
           title={sleeping ? 'O Linko está a dormir. Clique para o acordar.' : 'Linko, assistente virtual'}
-          className="relative block h-[112px] w-[112px] overflow-hidden rounded-2xl bg-[#4fb3ac] shadow-lg ring-2 ring-white transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[var(--accent)]">
+          className="relative block h-[104px] w-[104px] cursor-pointer overflow-hidden rounded-full bg-[#4fb3ac] shadow-lg ring-[3px] ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface-bg)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4">
           {reduced ? (
             // eslint-disable-next-line @next/next/no-img-element -- static frame for reduced motion
             <img src={still} alt="" className="h-full w-full object-cover" />
@@ -239,6 +239,11 @@ export function LinkoAssistant() {
             </video>
           ))}
         </button>
+        {/* Chat badge: says "click to talk" at a glance; outside the button so the circle does not clip it. */}
+        <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-md ring-2 ring-[var(--surface-bg)]">
+          {panel.open ? <X className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
+        </span>
+        {hello && !panel.open && !sleeping && <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 h-8 w-8 rounded-full bg-[var(--accent)] opacity-60 motion-safe:animate-ping" />}
       </div>
     </div>
   )
