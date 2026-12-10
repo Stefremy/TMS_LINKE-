@@ -254,3 +254,10 @@ test('runLinko answers tool calls and continues, then streams the final text', a
   assert.equal(out.at(-1).usage.inputTokens, 30)
   assert.deepEqual(bodies[1].messages.at(-1).content, [{ type: 'tool_result', tool_use_id: 'tu1', content: '{"estado":"Em Trânsito"}' }])
 })
+
+test('Linko reads entrada_rede and recolhido as Em Trânsito, like the portal, and keeps PUDO', async () => {
+  for (const [status, sub, label] of [['entrada_rede', 'emf', 'Em Trânsito'], ['recolhido', null, 'Em Trânsito'], ['entrada_rede', 'emw', 'PUDO'], ['pendente', null, 'Aguarda Entrada']]) {
+    const db = database(state => state.table === 'tracking_events' ? { data: [] } : { data: { ...SHIP, status, ops_substatus: sub } })
+    assert.equal(JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'consultar_envio', { codigo: 'LTK1234567' })).estado, label, status)
+  }
+})
