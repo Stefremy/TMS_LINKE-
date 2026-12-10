@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     const model = linkoModel()
     const payload = buildLinkoRequest({
       model, maxTokens: LINKO_MAX_OUTPUT_TOKENS, persona: LINKO_PERSONA, knowledge: loadLinkoKnowledge(),
-      clientName: String((await db.from("clients").select("short_name, name").eq("id", turn.scope.client).maybeSingle()).data?.short_name || "Cliente"),
+      clientName: String((await db.from("clients").select("name").eq("id", turn.scope.client).eq("tenant_id", turn.scope.tenant).maybeSingle()).data?.name || "Cliente"),
       now: new Date(), history: turn.history, question: turn.question,
     })
 
