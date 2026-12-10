@@ -1,11 +1,11 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { getLinkoConversationAction, saveLinkoSettingsAction, type LinkoAdminData } from "@/app/actions/linko-settings"
+import { getLinkoConversationAction, listLinkoConversationsAction, saveLinkoSettingsAction, type LinkoAdminData } from "@/app/actions/linko-settings"
 import type { LinkoAccessMode, LinkoSettings } from "@/lib/assistant/settings"
 
-const TABS = [["definicoes", "Definições"], ["acesso", "Acesso dos clientes"], ["uso", "Uso e qualidade"]] as const
+const TABS = [["definicoes", "Definições"], ["acesso", "Acesso dos clientes"], ["uso", "Uso e qualidade"], ["conversas", "Conversas"]] as const
 type Tab = (typeof TABS)[number][0]
 const usd = (n: number) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "USD", maximumFractionDigits: n !== 0 && Math.abs(n) < 1 ? 4 : 2 }).format(n)
 const when = (iso: string) => new Intl.DateTimeFormat("pt-PT", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Lisbon" }).format(new Date(iso))
@@ -110,8 +110,9 @@ export function LinkoSettingsClient({ initial }: { initial: LinkoAdminData }) {
 
       {tab === "acesso" && <AccessTab s={s} setS={setS} clients={initial.clients} />}
       {tab === "uso" && <UsageTab data={initial} />}
+      {tab === "conversas" && <ConversationsTab clients={initial.clients} />}
 
-      {tab !== "uso" && (
+      {(tab === "definicoes" || tab === "acesso") && (
         <div className="flex items-center gap-3">
           <button type="button" onClick={save} disabled={pending || !dirty} className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{pending ? "A guardar…" : "Guardar"}</button>
           {s.updatedAt && <span className="text-xs text-[var(--text-secondary)]">Última alteração: {when(s.updatedAt)}</span>}
@@ -172,14 +173,86 @@ function AccessTab({ s, setS, clients }: { s: LinkoSettings; setS: (s: LinkoSett
   )
 }
 
-function UsageTab({ data }: { data: LinkoAdminData }) {
-  const u = data.usage, m = u.month
-  const [open, setOpen] = useState<{ id: string; title: string; messages: Awaited<ReturnType<typeof getLinkoConversationAction>> } | null>(null)
+type Opened = { id: string; title: string; messages: Awaited<ReturnType<typeof getLinkoConversationAction>> }
+/** Opens one conversation below the list; shared by the usage and conversations tabs. */
+function useConversation() {
+  const [open, setOpen] = useState<Opened | null>(null)
   const [error, setError] = useState("")
   const view = async (id: string, title: string) => {
     setError("")
     try { setOpen({ id, title, messages: await getLinkoConversationAction(id) }) } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível abrir a conversa.") }
   }
+  const panel = <>
+    {error && <p role="alert" className="text-sm text-[var(--status-critical)]">{error}</p>}
+    {open && (
+      <section className={`${card} space-y-2`} aria-label="Conversa">
+        <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{open.title}</h2>
+          <button type="button" onClick={() => setOpen(null)} className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Fechar</button></div>
+        {open.messages.map((msg, i) => (
+          <div key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm ${msg.role === "user" ? "ml-auto bg-[var(--accent)] text-white" : "bg-[var(--surface-muted)]"}`}>
+            <span className="mb-0.5 block text-[10px] opacity-70">{when(msg.created_at)}</span>
+            {msg.body}{msg.rating ? <span className="ml-2">{msg.rating > 0 ? "👍" : "👎"}</span> : null}
+          </div>
+        ))}
+      </section>
+    )}
+  </>
+  return { view, panel, openId: open?.id }
+}
+
+function ConversationsTab({ clients }: { clients: { id: string; name: string }[] }) {
+  const [clientId, setClientId] = useState("")
+  const [page, setPage] = useState(0)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof listLinkoConversationsAction>> | null>(null)
+  const [loadError, setLoadError] = useState("")
+  const { view, panel, openId } = useConversation()
+  useEffect(() => {
+    let active = true
+    listLinkoConversationsAction({ clientId: clientId || undefined, page })
+      .then(r => { if (active) { setResult(r); setLoadError("") } }, e => { if (active) setLoadError(e instanceof Error ? e.message : "Não foi possível carregar as conversas.") })
+    return () => { active = false }
+  }, [clientId, page])
+  const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1
+  return (
+    <div className="space-y-4">
+      <section className={`${card} space-y-3`}>
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="linko-conv-client" className="text-sm font-semibold">Cliente</label>
+          <select id="linko-conv-client" value={clientId} onChange={e => { setClientId(e.target.value); setPage(0) }} className={input}>
+            <option value="">Todos</option>
+            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          {result && <span className="text-xs text-[var(--text-secondary)]">{result.total} conversas</span>}
+        </div>
+        {loadError && <p role="alert" className="text-sm text-[var(--status-critical)]">{loadError}</p>}
+        {!result && !loadError && <p className="text-sm text-[var(--text-secondary)]">A carregar…</p>}
+        {result && !result.conversations.length && <p className="text-sm text-[var(--text-secondary)]">Ainda não há conversas.</p>}
+        <ul className="space-y-2">{result?.conversations.map(c => (
+          <li key={c.id}><button type="button" onClick={() => void view(c.id, `${c.client} · ${when(c.at)}`)}
+            className={`w-full rounded-lg border p-2.5 text-left text-xs hover:border-[var(--accent)] ${openId === c.id ? "border-[var(--accent)]" : "border-[var(--border-subtle)]"}`}>
+            <span className="flex flex-wrap items-center gap-x-2"><span className="font-semibold">{c.client}</span><span className="text-[var(--text-tertiary)]">{when(c.at)}</span>
+              <span className="text-[var(--text-tertiary)]">· {c.questions} {c.questions === 1 ? "pergunta" : "perguntas"}</span>
+              {c.up > 0 && <span>👍 {c.up}</span>}{c.down > 0 && <span>👎 {c.down}</span>}
+              {c.handedOff && <span className="rounded bg-[var(--surface-muted)] px-1.5 py-0.5 font-medium">Passou para a equipa</span>}</span>
+            <span className="mt-1 line-clamp-2 block text-[var(--text-secondary)]">{c.preview || "—"}</span>
+          </button></li>
+        ))}</ul>
+        {pages > 1 && (
+          <div className="flex items-center gap-2 text-xs">
+            <button type="button" disabled={page === 0} onClick={() => setPage(p => p - 1)} className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 disabled:opacity-40">Anterior</button>
+            <span>Página {page + 1} de {pages}</span>
+            <button type="button" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)} className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 disabled:opacity-40">Seguinte</button>
+          </div>
+        )}
+      </section>
+      {panel}
+    </div>
+  )
+}
+
+function UsageTab({ data }: { data: LinkoAdminData }) {
+  const u = data.usage, m = u.month
+  const { view, panel } = useConversation()
   const pct = (n: number) => m.answers ? `${Math.round(n / m.answers * 100)}%` : "—"
   return (
     <div className="space-y-5">
@@ -222,18 +295,7 @@ function UsageTab({ data }: { data: LinkoAdminData }) {
           {!data.review.handoffs.length && <p className="text-sm text-[var(--text-secondary)]">Nenhuma até agora.</p>}
         </section>
       </div>
-      {error && <p role="alert" className="text-sm text-[var(--status-critical)]">{error}</p>}
-      {open && (
-        <section className={`${card} space-y-2`} aria-label="Conversa">
-          <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{open.title}</h2>
-            <button type="button" onClick={() => setOpen(null)} className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Fechar</button></div>
-          {open.messages.map((msg, i) => (
-            <div key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm ${msg.role === "user" ? "ml-auto bg-[var(--accent)] text-white" : "bg-[var(--surface-muted)]"}`}>
-              {msg.body}{msg.rating ? <span className="ml-2">{msg.rating > 0 ? "👍" : "👎"}</span> : null}
-            </div>
-          ))}
-        </section>
-      )}
+      {panel}
       <p className="text-xs text-[var(--text-tertiary)]">Custos estimados a partir dos tokens que cada resposta usou e dos preços públicos da Anthropic (USD). A fatura da Anthropic é a referência final.</p>
     </div>
   )

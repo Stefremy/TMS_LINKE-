@@ -84,3 +84,38 @@ export async function getLinkoConversationAction(conversationId: string) {
   if (error) throw new Error("Não foi possível abrir a conversa.")
   return (data || []) as { role: "user" | "assistant"; body: string; created_at: string; rating: number | null }[]
 }
+
+const CONVERSATIONS_PAGE = 30
+/** Every Linko conversation, newest activity first, optionally for one client; with its first question as a preview. */
+export async function listLinkoConversationsAction(input: { clientId?: string; page?: number } = {}) {
+  const ctx = await requireAdmin()
+  const page = Number.isInteger(input.page) && input.page! >= 0 && input.page! <= 10000 ? input.page! : 0
+  if (input.clientId && !UUID.test(input.clientId)) throw new Error("Cliente inválido.")
+  const db = createAdminClient()
+  let q = db.from("assistant_conversations").select("id, client_id, user_id, handed_off_at, created_at, updated_at", { count: "exact" }).eq("tenant_id", ctx.tenant_id)
+  if (input.clientId) q = q.eq("client_id", input.clientId)
+  const { data, count, error } = await q.order("updated_at", { ascending: false }).range(page * CONVERSATIONS_PAGE, (page + 1) * CONVERSATIONS_PAGE - 1)
+  if (error) throw new Error("Não foi possível carregar as conversas.")
+  const rows = (data || []) as { id: string; client_id: string; user_id: string; handed_off_at: string | null; created_at: string; updated_at: string }[]
+  if (!rows.length) return { conversations: [], total: count || 0, page, pageSize: CONVERSATIONS_PAGE }
+  const ids = rows.map(r => r.id)
+  const [messages, clients] = await Promise.all([
+    db.from("assistant_messages").select("conversation_id, role, body, rating, created_at").eq("tenant_id", ctx.tenant_id).in("conversation_id", ids).order("created_at").limit(5000),
+    db.from("clients").select("id, name").eq("tenant_id", ctx.tenant_id).in("id", [...new Set(rows.map(r => r.client_id))]),
+  ])
+  if (messages.error || clients.error) throw new Error("Não foi possível carregar as conversas.")
+  const names = new Map(((clients.data || []) as { id: string; name: string | null }[]).map(c => [c.id, c.name || "Cliente"]))
+  const byConversation = new Map<string, { role: string; body: string; rating: number | null }[]>()
+  for (const m of (messages.data || []) as { conversation_id: string; role: string; body: string; rating: number | null }[]) {
+    byConversation.set(m.conversation_id, [...(byConversation.get(m.conversation_id) || []), m])
+  }
+  return {
+    conversations: rows.map(r => {
+      const list = byConversation.get(r.id) || []
+      return { id: r.id, client: names.get(r.client_id) || "Cliente", at: r.updated_at, handedOff: Boolean(r.handed_off_at),
+        questions: list.filter(m => m.role === "user").length, up: list.filter(m => m.rating === 1).length, down: list.filter(m => m.rating === -1).length,
+        preview: String(list.find(m => m.role === "user")?.body || "").slice(0, 160) }
+    }),
+    total: count || 0, page, pageSize: CONVERSATIONS_PAGE,
+  }
+}
