@@ -39,9 +39,18 @@ const clampPosition = (p: Position): Position => ({
   bottom: Math.round(Math.min(Math.max(p.bottom, EDGE), window.innerHeight - SIZE - EDGE)),
 })
 
+/** First name of the store's manager ("Gestor / Responsável da Loja"), else the store name. Staff viewing a store get the store name. */
+export function linkoGreetingName(client: { manager_name?: string; short_name?: string; legal_name?: string }, isEmployee: boolean) {
+  const first = isEmployee ? '' : (client.manager_name || '').trim().split(/\s+/)[0].replace(/[^\p{L}'-]/gu, '')
+  if (first.length > 1) return first.charAt(0).toLocaleUpperCase('pt-PT') + first.slice(1).toLocaleLowerCase('pt-PT')
+  return (client.short_name || client.legal_name || '').trim().slice(0, 40)
+}
+
 /** Linko, the AI assistant mascot of the Área do Cliente. Sleeps when the page is idle and wakes up when clicked. */
 export function LinkoAssistant() {
-  const { client } = useClientScope()
+  const { client, isEmployee } = useClientScope()
+  const greetName = linkoGreetingName(client, isEmployee)
+  const hi = greetName ? `Olá, ${greetName}!` : 'Olá!'
   const panel = useChatPanel()
   const [mood, setMood] = useState<Mood>('awake')
   const [dream, setDream] = useState<string | null>(null)
@@ -272,7 +281,7 @@ export function LinkoAssistant() {
           </header>
 
           <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
-            <Bubble role="assistant">Olá! Sou o Linko, o assistente virtual da Linke. Posso ajudar com envios, etiquetas, recolhas, rastreio, faturas e lojas online. Em que posso ajudar?</Bubble>
+            <Bubble role="assistant">{hi} Sou o Linko, o assistente virtual da Linke. Posso ajudar com envios, etiquetas, recolhas, rastreio, faturas e lojas online. Em que posso ajudar?</Bubble>
             {!messages.length && (
               <div className="flex flex-wrap gap-2 pt-1">
                 {SUGGESTIONS.map(s => (
@@ -311,7 +320,7 @@ export function LinkoAssistant() {
       <div className="relative">
         {hello && !panel.open && !sleeping && (
           <div className={`absolute bottom-3 ${onLeft ? 'left-[calc(100%+10px)]' : 'right-[calc(100%+10px)]'} w-max max-w-[220px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-lg`}>
-            Olá! Sou o Linko. Precisa de ajuda?
+            {hi} Sou o Linko. Precisa de ajuda?
           </div>
         )}
         <button type="button" onClick={() => { if (dragged.current) { dragged.current = false; return } clickLinko() }} aria-expanded={panel.open}
