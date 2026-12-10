@@ -21,6 +21,15 @@ const MOODS = Object.keys(CLIPS) as Mood[]
 const IDLE_MS = 20_000
 const SUGGESTIONS = ['Como crio um envio?', 'Como ligo a minha loja Shopify?', 'O que significa "Aguarda Entrada"?']
 const storageKey = (clientId: string) => `linko:${clientId}`
+/** Linko's button size and the minimum gap to the screen edge, in px. */
+const SIZE = 120, EDGE = 12
+const POSITION_KEY = 'linko:position'
+type Position = { right: number; bottom: number }
+/** Keeps the button fully on screen (also after the window is resized). */
+const clampPosition = (p: Position): Position => ({
+  right: Math.round(Math.min(Math.max(p.right, EDGE), window.innerWidth - SIZE - EDGE)),
+  bottom: Math.round(Math.min(Math.max(p.bottom, EDGE), window.innerHeight - SIZE - EDGE)),
+})
 
 /** Linko, the AI assistant mascot of the Área do Cliente. Sleeps when the page is idle and wakes up when clicked. */
 export function LinkoAssistant() {
@@ -38,6 +47,41 @@ export function LinkoAssistant() {
   const openAfterWake = useRef(false)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // Drag to move: null = default corner. A drag of a few px is not a click.
+  const [position, setPosition] = useState<Position | null>(null)
+  const drag = useRef<{ x: number; y: number; from: Position; moved: boolean } | null>(null)
+  const dragged = useRef(false)
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || 'null') as Position | null
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore once from localStorage after mount
+      if (saved && Number.isFinite(saved.right) && Number.isFinite(saved.bottom)) setPosition(clampPosition(saved))
+    } catch { /* storage unavailable */ }
+    const fit = () => setPosition(p => p && clampPosition(p))
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [])
+  const startDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return
+    const r = e.currentTarget.getBoundingClientRect()
+    drag.current = { x: e.clientX, y: e.clientY, from: { right: window.innerWidth - r.right, bottom: window.innerHeight - r.bottom }, moved: false }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const moveDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current
+    if (!d) return
+    const dx = e.clientX - d.x, dy = e.clientY - d.y
+    if (!d.moved && Math.hypot(dx, dy) < 6) return
+    d.moved = true
+    setPosition(clampPosition({ right: d.from.right - dx, bottom: d.from.bottom - dy }))
+  }
+  const endDrag = () => {
+    const d = drag.current
+    drag.current = null
+    if (!d?.moved) return
+    dragged.current = true
+    setPosition(p => { try { if (p) localStorage.setItem(POSITION_KEY, JSON.stringify(p)) } catch { /* storage unavailable */ } return p })
+  }
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -173,8 +217,16 @@ export function LinkoAssistant() {
   const sleeping = mood === 'asleep' || mood === 'falling'
   const still = sleeping ? '/linko/linko-dormir.png' : '/linko/linko-acordado.png'
 
+  // Once moved, the chat opens toward the side of the screen with more room.
+  const onLeft = position ? position.right > (typeof window === 'undefined' ? 0 : window.innerWidth / 2) - SIZE / 2 : false
+  const onTop = position ? position.bottom > (typeof window === 'undefined' ? 0 : window.innerHeight / 2) - SIZE / 2 : false
+  const placement = position && typeof window !== 'undefined' ? {
+    ...(onLeft ? { left: window.innerWidth - position.right - SIZE } : { right: position.right }),
+    ...(onTop ? { top: window.innerHeight - position.bottom - SIZE } : { bottom: position.bottom }),
+  } : undefined
+
   return (
-    <div className="fixed bottom-20 right-4 z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-6 lg:right-6">
+    <div style={placement} className={`fixed z-50 flex gap-3 print:hidden ${onTop ? 'flex-col-reverse' : 'flex-col'} ${onLeft ? 'items-start' : 'items-end'} ${position ? '' : 'bottom-20 right-4 lg:bottom-6 lg:right-6'}`}>
       {panel.mounted && (
         <section aria-label="Linko, assistente virtual" onAnimationEnd={panel.onAnimationEnd}
           className={`${panel.className} flex h-[min(540px,calc(100dvh-14rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xl`}>
@@ -229,14 +281,15 @@ export function LinkoAssistant() {
 
       <div className="relative">
         {hello && !panel.open && !sleeping && (
-          <div className="absolute bottom-3 right-[calc(100%+10px)] w-max max-w-[220px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-lg">
+          <div className={`absolute bottom-3 ${onLeft ? 'left-[calc(100%+10px)]' : 'right-[calc(100%+10px)]'} w-max max-w-[220px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-lg`}>
             Olá! Sou o Linko. Precisa de ajuda?
           </div>
         )}
-        <button type="button" onClick={clickLinko} aria-expanded={panel.open}
+        <button type="button" onClick={() => { if (dragged.current) { dragged.current = false; return } clickLinko() }} aria-expanded={panel.open}
+          onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onDragStart={e => e.preventDefault()}
           aria-label={panel.open ? 'Fechar o Linko' : teamUnread > 0 ? `${teamUnread} mensagens novas da equipa Linke` : sleeping ? 'Acordar o Linko, assistente virtual' : 'Abrir o Linko, assistente virtual'}
-          title={sleeping ? 'O Linko está a dormir. Clique para o acordar.' : 'Linko, assistente virtual'}
-          className="relative block h-[120px] w-[120px] cursor-pointer rounded-2xl drop-shadow-[0_6px_10px_rgba(0,0,0,0.25)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)]">
+          title={sleeping ? 'O Linko está a dormir. Clique para o acordar. Arraste para mudar de sítio.' : 'Linko, assistente virtual. Arraste para mudar de sítio.'}
+          className="relative block h-[120px] w-[120px] cursor-pointer touch-none select-none rounded-2xl drop-shadow-[0_6px_10px_rgba(0,0,0,0.25)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)]">
           {reduced ? (
             // eslint-disable-next-line @next/next/no-img-element -- static frame for reduced motion
             <img src={still} alt="" className="h-full w-full object-contain" />
