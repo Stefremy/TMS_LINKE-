@@ -163,7 +163,7 @@ export function LinkoAssistant() {
   const still = sleeping ? '/linko/linko-dormir.jpg' : '/linko/linko-acordado.jpg'
 
   return (
-    <div className="fixed bottom-[9.5rem] right-4 z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-[6rem] lg:right-6">
+    <div className="fixed bottom-20 right-[5.25rem] z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-6 lg:right-[5.75rem]">
       {panel.mounted && (
         <section aria-label="Linko, assistente virtual" onAnimationEnd={panel.onAnimationEnd}
           className={`${panel.className} flex h-[min(540px,calc(100dvh-14rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xl`}>
@@ -225,15 +225,15 @@ export function LinkoAssistant() {
         <button type="button" onClick={clickLinko} aria-expanded={panel.open}
           aria-label={panel.open ? 'Fechar o Linko' : sleeping ? 'Acordar o Linko, assistente virtual' : 'Abrir o Linko, assistente virtual'}
           title={sleeping ? 'O Linko está a dormir. Clique para o acordar.' : 'Linko, assistente virtual'}
-          className="relative block h-[84px] w-[84px] overflow-hidden rounded-2xl bg-[#4fb3ac] shadow-lg ring-2 ring-white transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[var(--accent)]">
+          className="relative block h-[112px] w-[112px] overflow-hidden rounded-2xl bg-[#4fb3ac] shadow-lg ring-2 ring-white transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[var(--accent)]">
           {reduced ? (
             // eslint-disable-next-line @next/next/no-img-element -- static frame for reduced motion
-            <img src={still} alt="" className="h-full w-full origin-[45%_58%] scale-[1.45] object-cover" />
+            <img src={still} alt="" className="h-full w-full object-cover" />
           ) : MOODS.map(m => (
             <video key={m} ref={el => { videos.current[m] = el }} muted playsInline preload="auto" loop={CLIPS[m].loop}
               autoPlay={m === 'awake'} poster={m === 'awake' ? '/linko/linko-acordado.jpg' : undefined}
               onEnded={() => onClipEnded(m)} aria-hidden="true"
-              className={`absolute inset-0 h-full w-full origin-[45%_58%] scale-[1.45] object-cover ${m === mood ? 'opacity-100' : 'opacity-0'}`}>
+              className={`absolute inset-0 h-full w-full object-cover ${m === mood ? 'opacity-100' : 'opacity-0'}`}>
               <source src={`/linko/linko-${CLIPS[m].name}.webm`} type="video/webm" />
               <source src={`/linko/linko-${CLIPS[m].name}.mp4`} type="video/mp4" />
             </video>
