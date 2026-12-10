@@ -17,6 +17,10 @@ const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
   waking: { name: 'acordar', loop: false },
 }
 const MOODS = Object.keys(CLIPS) as Mood[]
+/** While asleep he shows zZz; now and then one dream appears (never the same twice in a row). */
+const DREAMS = ['osso', 'gato', 'peixe', 'frango', 'encomenda', 'camiao']
+const DREAM_EVERY_MS: [number, number] = [7_000, 16_000]
+const DREAM_SHOW_MS = 2_500
 /** Page inactivity before Linko falls asleep. */
 const IDLE_MS = 20_000
 const SUGGESTIONS = ['Como crio um envio?', 'Como ligo a minha loja Shopify?', 'O que significa "Aguarda Entrada"?']
@@ -36,6 +40,7 @@ export function LinkoAssistant() {
   const { client } = useClientScope()
   const panel = useChatPanel()
   const [mood, setMood] = useState<Mood>('awake')
+  const [dream, setDream] = useState<string | null>(null)
   const [reduced, setReduced] = useState(false)
   const [hello, setHello] = useState(false)
   const [messages, setMessages] = useState<Msg[]>([])
@@ -214,6 +219,21 @@ export function LinkoAssistant() {
     window.dispatchEvent(new Event('linke:open-team-chat'))
   }
 
+  // Random dreams while fully asleep: a pause of 7–16 s, one dream for 2.5 s, repeat.
+  useEffect(() => {
+    if (mood !== 'asleep' || reduced) return
+    let timer: ReturnType<typeof setTimeout>, last = ''
+    const wait = () => { timer = setTimeout(show, DREAM_EVERY_MS[0] + Math.random() * (DREAM_EVERY_MS[1] - DREAM_EVERY_MS[0])) }
+    const show = () => {
+      const options = DREAMS.filter(d => d !== last)
+      last = options[Math.floor(Math.random() * options.length)]
+      setDream(last)
+      timer = setTimeout(() => { setDream(null); wait() }, DREAM_SHOW_MS)
+    }
+    wait()
+    return () => { clearTimeout(timer); setDream(null) }
+  }, [mood, reduced])
+
   const sleeping = mood === 'asleep' || mood === 'falling'
   const still = sleeping ? '/linko/linko-dormir.png' : '/linko/linko-acordado.png'
 
@@ -302,13 +322,23 @@ export function LinkoAssistant() {
               <source src={`/linko/linko-${CLIPS[m].name}.webm`} type="video/webm" />
             </video>
           ))}
+          {mood === 'asleep' && !reduced && <>
+            {/* zZz above his head, hidden while a dream shows. */}
+            <span aria-hidden="true" className={`pointer-events-none absolute left-[60%] top-[26%] font-bold text-[var(--accent)] transition-opacity duration-500 ${dream ? 'opacity-0' : 'opacity-100'}`}>
+              {['z', 'Z', 'z'].map((z, i) => <span key={i} className="linko-z absolute" style={{ left: `${i * 9}px`, fontSize: `${11 + i * 3}px`, animationDelay: `${i * 0.7}s` }}>{z}</span>)}
+            </span>
+            {DREAMS.map(d => (
+              // eslint-disable-next-line @next/next/no-img-element -- small transparent overlay, same frame as the video
+              <img key={d} src={`/linko/sonhos/${d}.png`} alt="" aria-hidden="true" className={`pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-700 ${dream === d ? 'opacity-100' : 'opacity-0'}`} />
+            ))}
+          </>}
         </button>
         {/* Chat badge: says "click to talk" at a glance; outside the button so the circle does not clip it. */}
-        <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-md ring-2 ring-[var(--surface-bg)]">
+        <span aria-hidden="true" className="pointer-events-none absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-md ring-2 ring-[var(--surface-bg)]">
           {panel.open ? <X className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
         </span>
-        {teamUnread > 0 && !panel.open && <UnreadBadge count={teamUnread} />}
-        {hello && !panel.open && !sleeping && !teamUnread && <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 h-8 w-8 rounded-full bg-[var(--accent)] opacity-60 motion-safe:animate-ping" />}
+        {teamUnread > 0 && !panel.open && <UnreadBadge count={teamUnread} className="-right-2 bottom-5" />}
+        {hello && !panel.open && !sleeping && !teamUnread && <span aria-hidden="true" className="pointer-events-none absolute -bottom-1 -right-1 h-8 w-8 rounded-full bg-[var(--accent)] opacity-60 motion-safe:animate-ping" />}
       </div>
     </div>
   )
