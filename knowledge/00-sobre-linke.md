@@ -35,5 +35,5 @@ Transportadoras disponíveis na plataforma: **CTT Expresso** e **Correos Express
 - **Lojas & Webservices**: ligar lojas Shopify, WooCommerce ou Linke Store.
 
 ## Contactar a equipa Linke
-- **Chat com a Linke**: no chat do Linko (canto inferior esquerdo), botão **Falar com a equipa**. Quando a equipa responde, aparece um número vermelho no Linko; ao clicar, abre o chat da equipa. A equipa responde em horário de expediente.
+- **Chat com a Linke**: no chat do Linko (canto inferior direito), botão **Falar com a equipa**. Quando a equipa responde, aparece um número vermelho no Linko; ao clicar, abre o chat da equipa. A equipa responde em horário de expediente.
 - **Pedir apoio** (cartão "Suporte Dedicado" no fundo do menu lateral, ou botão **Pedir apoio** num envio): abre um pedido com tipo, assunto, referência/tracking e descrição. Tipos: Problema com um envio; Recolha não efetuada / atrasada; Etiquetas ou certificado; Faturação e pagamentos; Conta e acessos; Outro assunto.
