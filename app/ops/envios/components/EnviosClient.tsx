@@ -87,7 +87,8 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isExpanded])
-  const [viewMode, setViewMode] = React.useState<"envios" | "recolhas">("envios")
+  // shortcut: the Recolhas toggle was removed (sidebar has /ops/envios/recolhas); the "recolhas" branches below are now unreachable, delete them on the next cleanup.
+  const [viewMode] = React.useState<"envios" | "recolhas">("envios")
   const [showRecolhaModal, setShowRecolhaModal] = React.useState(false)
   const [selectedShipment, setSelectedShipment] = React.useState<ShipmentRecord | null>(null)
   const [drawerShipment, setDrawerShipment] = React.useState<ShipmentDrawerRecord | null>(null)
@@ -245,20 +246,6 @@ export function EnviosClient({ envios, recolhas, clients, pagination, initialSea
           >
             <Plus className="w-3.5 h-3.5 mr-1" strokeWidth={3} />
             Novo envio
-          </Button>
-          
-          <Button 
-            variant="outline"
-            size="sm"
-            onClick={() => setViewMode(viewMode === "envios" ? "recolhas" : "envios")}
-            className={`h-8 px-3 text-[13px] font-medium shadow-none ${
-              viewMode === "recolhas" 
-                ? "bg-[var(--surface-dim)] border-[var(--border-strong)] text-[var(--text-primary)]" 
-                : ""
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 mr-1.5" />
-            {viewMode === "envios" ? "Recolhas" : "Envios"}
           </Button>
           
           <Button variant="outline" size="sm" className="hidden xs:flex h-8 px-3 text-[13px] font-medium shadow-none">
