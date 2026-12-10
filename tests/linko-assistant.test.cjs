@@ -34,7 +34,7 @@ function database(answer) {
         eq(f, v) { state.filters.push(['eq', f, v]); return q },
         gte(f, v) { state.filters.push(['gte', f, v]); return q },
         is(f, v) { state.filters.push(['is', f, v]); return q },
-        order() { return q }, limit(n) { state.limit = n; return q },
+        order() { return q }, limit(n) { state.limit = n; return q }, range() { return q },
         maybeSingle() { state.single = true; return q }, single() { state.single = true; return q },
         then(resolve, reject) { calls.push(state); return Promise.resolve(answer(state)).then(resolve, reject) },
       }
@@ -208,7 +208,7 @@ test('the route checks origin, sign-in and the API key, and never sends the key 
   assert.doesNotMatch(widget, /ANTHROPIC|dangerouslySetInnerHTML/)
 })
 
-const tools = createLoader({ 'server-only': {} })('lib/assistant/tools.ts')
+const tools = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto') })('lib/assistant/tools.ts')
 const SHIP = { id: 's1', tracking_number: 'LTK1234567', carrier_tracking_number: 'DA123456789PT', status: 'em_transito', ops_substatus: null, recipient_name: 'Maria Silva',
   recipient_zip4: '4800', recipient_zip3: '019', service_type: 'Linke Expresso', carrier_code: 'ctt', created_at: '2026-12-09T10:00:00Z', updated_at: '2026-12-10T09:00:00Z', buy_price: 2.1, sell_price: 4.5 }
 
@@ -226,6 +226,25 @@ test('Linko tools only ever read the authorized client and never return prices',
   const list = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'listar_envios', { destinatario: 'maria', estado: 'Em Trânsito' }))
   assert.equal(list.envios.length, 1); assert.equal(list.envios[0].guia, 'LTK1234567')
   assert.match(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'consultar_envio', { codigo: "x' or 1=1" }), /Código inválido/)
+})
+
+test('invoice and pickup tools only read the authorized client', async () => {
+  const mine = { id: 'st1', client_id: CLIENT, statement_number: 'EXT-1', moloni_document_number: 'FT 2026/9', total_value: 50, created_at: '2026-12-01T10:00:00Z', due_date: '2026-12-31' }
+  const theirs = { ...mine, id: 'st2', client_id: OTHER_CLIENT, statement_number: 'EXT-2', total_value: 999 }
+  const pickup = { id: 'p1', reference: 'REC-1', client_id: CLIENT, status: 'completed', pickup: { date: '2026-12-11', period: '09:00-13:00' }, carrier_name: 'CTT Expresso', carrier_reference: 'R123', created_at: '2026-12-10T08:00:00Z' }
+  const db = database(state => state.table !== 'audit_log' ? { data: [] }
+    : has(state, 'eq', 'action', 'billing_statement') ? { data: [{ id: 'a1', details: mine }, { id: 'a2', details: theirs }] }
+    : has(state, 'eq', 'action', 'client_pickup_request') ? { data: [{ details: pickup }, { details: { ...pickup, client_id: OTHER_CLIENT, reference: 'REC-X' } }] }
+    : { data: [] })
+  const invoices = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'consultar_faturas', {}))
+  assert.deepEqual(invoices.faturas.map(f => f.numero), ['EXT-1'])
+  assert.equal(invoices.total_em_divida_sem_iva, '50,00 €')
+  const pickups = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'consultar_recolhas', {}))
+  assert.deepEqual(pickups.recolhas.map(r => r.pedido), ['REC-1'])
+  assert.equal(pickups.recolhas[0].estado, 'Confirmada na transportadora')
+  for (const call of db.calls.filter(c => c.table === 'audit_log')) {
+    assert.ok(has(call, 'eq', 'tenant_id', T)); assert.ok(has(call, 'eq', 'details->>client_id', CLIENT))
+  }
 })
 
 test('runLinko answers tool calls and continues, then streams the final text', async () => {
