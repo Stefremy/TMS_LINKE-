@@ -12,7 +12,9 @@ type Mood = 'awake' | 'falling' | 'asleep' | 'waking'
 type Msg = { role: 'user' | 'assistant'; text: string; id?: string; rating?: 1 | -1 | 0; pending?: boolean; card?: LinkoCard; done?: LinkoCardDone }
 /** The server sends a draft-shipment / price card after this character (see /api/assistente). */
 const CARD_SEPARATOR = '\u001e'
-type Saved = { conversationId: string; messages: Msg[] }
+type Saved = { conversationId: string; messages: Msg[]; savedAt?: number }
+/** Coming back within this time continues the last conversation; after it, Linko starts fresh. */
+const RESUME_MS = 24 * 60 * 60 * 1000
 
 const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
   awake: { name: 'acordado', loop: true },
@@ -109,17 +111,20 @@ export function LinkoAssistant() {
     return () => query.removeEventListener('change', sync)
   }, [])
 
-  // Conversation survives page changes within the browser tab.
+  // The conversation survives page changes, closed tabs and new visits for 24 h after the last message.
   useEffect(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(storageKey(client.id)) || 'null') as Saved | null
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore once from sessionStorage after mount
-      if (saved?.messages) { setMessages(saved.messages.filter(m => !m.pending)); setConversationId(saved.conversationId || '') }
+      const saved = JSON.parse(localStorage.getItem(storageKey(client.id)) || 'null') as Saved | null
+      const fresh = saved?.messages && Date.now() - (saved.savedAt || 0) < RESUME_MS
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore once from localStorage after mount
+      if (fresh) { setMessages(saved.messages.filter(m => !m.pending)); setConversationId(saved.conversationId || '') }
+      else localStorage.removeItem(storageKey(client.id))
       if (!sessionStorage.getItem('linko:hello')) { setHello(true); sessionStorage.setItem('linko:hello', '1') }
     } catch { /* storage unavailable */ }
   }, [client.id])
   useEffect(() => {
-    try { sessionStorage.setItem(storageKey(client.id), JSON.stringify({ conversationId, messages: messages.slice(-30) })) } catch { /* storage unavailable */ }
+    if (!messages.length) return
+    try { localStorage.setItem(storageKey(client.id), JSON.stringify({ conversationId, messages: messages.slice(-30), savedAt: Date.now() })) } catch { /* storage unavailable */ }
   }, [client.id, conversationId, messages])
   useEffect(() => { if (!hello) return; const t = setTimeout(() => setHello(false), 7000); return () => clearTimeout(t) }, [hello])
 
