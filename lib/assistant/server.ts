@@ -89,3 +89,20 @@ export async function updateLinkoFeedback(db: SupabaseClient, ctx: AuthContext |
     .eq("id", id).eq("tenant_id", ctx.tenant_id).eq("user_id", user).eq("role", "assistant")
   if (error) throw new ClientMessageError("Não foi possível guardar a avaliação.", 503)
 }
+
+/** Linko conversations hold personal data (names, addresses, tracking codes): kept 12 months, then deleted. */
+export const LINKO_RETENTION_MONTHS = 12
+export function linkoRetentionCutoff(now = new Date()) {
+  const cutoff = new Date(now)
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - LINKO_RETENTION_MONTHS)
+  return cutoff.toISOString()
+}
+/** Deletes messages older than the cutoff, then conversations with no activity since (their messages go by cascade). */
+export async function purgeOldLinkoConversations(db: SupabaseClient, now = new Date()) {
+  const cutoff = linkoRetentionCutoff(now)
+  const messages = await db.from("assistant_messages").delete({ count: "exact" }).lt("created_at", cutoff)
+  if (messages.error) throw new Error("Não foi possível apagar mensagens antigas do Linko.")
+  const conversations = await db.from("assistant_conversations").delete({ count: "exact" }).lt("updated_at", cutoff)
+  if (conversations.error) throw new Error("Não foi possível apagar conversas antigas do Linko.")
+  return { cutoff, messages: messages.count || 0, conversations: conversations.count || 0 }
+}

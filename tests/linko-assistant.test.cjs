@@ -31,6 +31,7 @@ function database(answer) {
         select(cols, opts) { if (state.op === 'select') { state.cols = cols; state.opts = opts } return q },
         insert(value) { state.op = 'insert'; state.value = value; return q },
         update(value) { state.op = 'update'; state.value = value; return q },
+        delete() { state.op = 'delete'; return q }, lt(f, v) { state.filters.push(['lt', f, v]); return q },
         eq(f, v) { state.filters.push(['eq', f, v]); return q },
         gte(f, v) { state.filters.push(['gte', f, v]); return q },
         is(f, v) { state.filters.push(['is', f, v]); return q },
@@ -304,6 +305,16 @@ test('the route applies Linko settings before storing the question, and admins o
   assert.match(route, /LINKO_TOOLS\.filter\(tool => linkoToolAllowed\(settings, tool\.name\)\)/)
   const actions = fs.readFileSync(path.join(__dirname, '..', 'app/actions/linko-settings.ts'), 'utf8')
   assert.equal((actions.match(/export async function/g) || []).length, (actions.match(/await requireAdmin\(\)/g) || []).length)
+})
+
+test('retention deletes only Linko data older than 12 months, messages before conversations', async () => {
+  const db = database(state => ({ data: null, count: state.table === 'assistant_messages' ? 7 : 2 }))
+  const result = await server.purgeOldLinkoConversations(db, new Date('2026-12-10T04:45:00Z'))
+  assert.deepEqual(result, { cutoff: '2025-12-10T04:45:00.000Z', messages: 7, conversations: 2 })
+  assert.deepEqual(db.calls.map(c => [c.table, c.op]), [['assistant_messages', 'delete'], ['assistant_conversations', 'delete']])
+  assert.ok(has(db.calls[0], 'lt', 'created_at', result.cutoff) && has(db.calls[1], 'lt', 'updated_at', result.cutoff))
+  const vercel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'))
+  assert.ok(vercel.crons.some(c => c.path === '/api/cron/linko-retention'))
 })
 
 test('runLinko answers tool calls and continues, then streams the final text', async () => {
