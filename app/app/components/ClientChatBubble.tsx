@@ -1,14 +1,17 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { MessageCircle, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { ChatThread } from '@/components/client-chat/ChatThread'
-import { NewMessagePopup, UnreadBadge } from '@/components/client-chat/NewMessagePopup'
+import { NewMessagePopup } from '@/components/client-chat/NewMessagePopup'
 import { useChime } from '@/components/client-chat/useChime'
 import { useChatPanel } from '@/components/client-chat/useChatPanel'
 import { useClientScope } from './ClientScope'
 
-/** Floating chat with the Linke team, on every page of the Área do Cliente. */
+/**
+ * Chat with the Linke team, on every page of the Área do Cliente. It has no button of its own: Linko
+ * ("Falar com a equipa", or a click while the team has unread messages) opens it, and shows the unread count.
+ */
 export function ClientChatBubble() {
   const { client, isEmployee } = useClientScope()
   const panel = useChatPanel()
@@ -45,13 +48,15 @@ export function ClientChatBubble() {
     return () => { window.removeEventListener('linke:open-team-chat', open); window.removeEventListener('linke:close-team-chat', hide) }
   }, [show, hide])
 
+  useEffect(() => { window.dispatchEvent(new CustomEvent('linke:team-unread', { detail: open ? 0 : unread })) }, [open, unread])
+
   const dismiss = useCallback(() => setPopup(''), [])
-  const toggle = () => { if (!panel.open) window.dispatchEvent(new Event('linke:close-linko')); panel.toggle(); setPopup('') }
+  const openChat = () => { window.dispatchEvent(new Event('linke:close-linko')); show(); setPopup('') }
 
   return (
-    <div className="fixed bottom-20 right-4 z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-6 lg:right-6">
+    <div className="fixed bottom-[calc(5rem+116px)] right-4 z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-[calc(1.5rem+116px)] lg:right-6">
       {panel.mounted && (
-        <section aria-label="Chat com a Linke" onAnimationEnd={panel.onAnimationEnd} className={`${panel.className} flex h-[min(560px,calc(100dvh-8rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xl`}>
+        <section aria-label="Chat com a Linke" onAnimationEnd={panel.onAnimationEnd} className={`${panel.className} flex h-[min(560px,calc(100dvh-16rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xl`}>
           <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">{isEmployee ? `Chat · ${client.short_name || 'Cliente'}` : 'Fale com a Linke'}</h2>
@@ -62,12 +67,7 @@ export function ClientChatBubble() {
           <ChatThread clientId={client.id} viewerIsClient onRead={() => { setUnread(0); lastUnread.current = 0 }} onIncoming={chime} />
         </section>
       )}
-      {!open && <NewMessagePopup text={popup} onOpen={toggle} onDismiss={dismiss} />}
-      <button type="button" onClick={toggle} aria-expanded={open} aria-label={unread ? `Chat com a Linke, ${unread} mensagens novas` : 'Chat com a Linke'}
-        className="relative flex h-14 w-14 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-lg hover:bg-[var(--accent-hover)]">
-        {open ? <X key="x" className="tms-chat-icon h-6 w-6" /> : <MessageCircle key="m" className="tms-chat-icon h-6 w-6" />}
-        {unread > 0 && !open && <UnreadBadge count={unread} />}
-      </button>
+      {!open && <NewMessagePopup text={popup} onOpen={openChat} onDismiss={dismiss} />}
     </div>
   )
 }

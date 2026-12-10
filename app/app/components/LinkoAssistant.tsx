@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MessageCircle, Send, ThumbsDown, ThumbsUp, Users, X } from 'lucide-react'
+import { UnreadBadge } from '@/components/client-chat/NewMessagePopup'
 import { useChatPanel } from '@/components/client-chat/useChatPanel'
 import { useClientScope } from './ClientScope'
 
@@ -96,6 +97,14 @@ export function LinkoAssistant() {
     return () => window.removeEventListener('linke:close-linko', hidePanel)
   }, [hidePanel])
 
+  // Unread messages from the team (the team chat has no button of its own: Linko shows the count).
+  const [teamUnread, setTeamUnread] = useState(0)
+  useEffect(() => {
+    const sync = (e: Event) => setTeamUnread(Number((e as CustomEvent<number>).detail) || 0)
+    window.addEventListener('linke:team-unread', sync)
+    return () => window.removeEventListener('linke:team-unread', sync)
+  }, [])
+
   const onClipEnded = (m: Mood) => {
     if (m === 'falling') setMood('asleep')
     if (m === 'waking') { setMood('awake'); if (openAfterWake.current) { openAfterWake.current = false; openChat() } }
@@ -103,6 +112,8 @@ export function LinkoAssistant() {
 
   const clickLinko = () => {
     if (panel.open) { panel.hide(); return }
+    // Unread team messages: the click goes straight to them.
+    if (teamUnread > 0) { window.dispatchEvent(new Event('linke:open-team-chat')); return }
     if (mood === 'asleep' || mood === 'falling') {
       if (reduced) { setMood('awake'); openChat(); return }
       openAfterWake.current = true; setMood('waking'); return
@@ -163,7 +174,7 @@ export function LinkoAssistant() {
   const still = sleeping ? '/linko/linko-dormir.jpg' : '/linko/linko-acordado.jpg'
 
   return (
-    <div className="fixed bottom-20 right-[5.25rem] z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-6 lg:right-[5.75rem]">
+    <div className="fixed bottom-20 right-4 z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-6 lg:right-6">
       {panel.mounted && (
         <section aria-label="Linko, assistente virtual" onAnimationEnd={panel.onAnimationEnd}
           className={`${panel.className} flex h-[min(540px,calc(100dvh-14rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xl`}>
@@ -223,17 +234,17 @@ export function LinkoAssistant() {
           </div>
         )}
         <button type="button" onClick={clickLinko} aria-expanded={panel.open}
-          aria-label={panel.open ? 'Fechar o Linko' : sleeping ? 'Acordar o Linko, assistente virtual' : 'Abrir o Linko, assistente virtual'}
+          aria-label={panel.open ? 'Fechar o Linko' : teamUnread > 0 ? `${teamUnread} mensagens novas da equipa Linke` : sleeping ? 'Acordar o Linko, assistente virtual' : 'Abrir o Linko, assistente virtual'}
           title={sleeping ? 'O Linko está a dormir. Clique para o acordar.' : 'Linko, assistente virtual'}
           className="relative block h-[104px] w-[104px] cursor-pointer overflow-hidden rounded-full bg-[#4fb3ac] shadow-lg ring-[3px] ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface-bg)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-4">
           {reduced ? (
             // eslint-disable-next-line @next/next/no-img-element -- static frame for reduced motion
-            <img src={still} alt="" className="h-full w-full object-cover" />
+            <img src={still} alt="" className="h-full w-full origin-[50%_48%] scale-[1.18] object-cover" />
           ) : MOODS.map(m => (
             <video key={m} ref={el => { videos.current[m] = el }} muted playsInline preload="auto" loop={CLIPS[m].loop}
               autoPlay={m === 'awake'} poster={m === 'awake' ? '/linko/linko-acordado.jpg' : undefined}
               onEnded={() => onClipEnded(m)} aria-hidden="true"
-              className={`absolute inset-0 h-full w-full object-cover ${m === mood ? 'opacity-100' : 'opacity-0'}`}>
+              className={`absolute inset-0 h-full w-full origin-[50%_48%] scale-[1.18] object-cover ${m === mood ? 'opacity-100' : 'opacity-0'}`}>
               <source src={`/linko/linko-${CLIPS[m].name}.webm`} type="video/webm" />
               <source src={`/linko/linko-${CLIPS[m].name}.mp4`} type="video/mp4" />
             </video>
@@ -243,7 +254,8 @@ export function LinkoAssistant() {
         <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-md ring-2 ring-[var(--surface-bg)]">
           {panel.open ? <X className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
         </span>
-        {hello && !panel.open && !sleeping && <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 h-8 w-8 rounded-full bg-[var(--accent)] opacity-60 motion-safe:animate-ping" />}
+        {teamUnread > 0 && !panel.open && <UnreadBadge count={teamUnread} />}
+        {hello && !panel.open && !sleeping && !teamUnread && <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-1 h-8 w-8 rounded-full bg-[var(--accent)] opacity-60 motion-safe:animate-ping" />}
       </div>
     </div>
   )
