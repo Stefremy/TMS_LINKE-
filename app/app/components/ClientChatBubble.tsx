@@ -54,7 +54,7 @@ export function ClientChatBubble() {
   const openChat = () => { window.dispatchEvent(new Event('linke:close-linko')); show(); setPopup('') }
 
   return (
-    <div className="fixed bottom-[calc(5rem+116px)] right-4 z-50 flex flex-col items-end gap-3 print:hidden lg:bottom-[calc(1.5rem+116px)] lg:right-6">
+    <div className="fixed bottom-[calc(5rem+132px)] left-4 z-50 flex flex-col items-start gap-3 print:hidden lg:bottom-[calc(1.5rem+132px)] lg:left-[16.5rem]">
       {panel.mounted && (
         <section aria-label="Chat com a Linke" onAnimationEnd={panel.onAnimationEnd} className={`${panel.className} flex h-[min(560px,calc(100dvh-16rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xl`}>
           <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">

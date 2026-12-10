@@ -218,7 +218,8 @@ export function LinkoAssistant() {
   const still = sleeping ? '/linko/linko-dormir.png' : '/linko/linko-acordado.png'
 
   // Once moved, the chat opens toward the side of the screen with more room.
-  const onLeft = position ? position.right > (typeof window === 'undefined' ? 0 : window.innerWidth / 2) - SIZE / 2 : false
+  // Default corner: bottom-left, clear of the desktop sidebar (w-60).
+  const onLeft = position ? position.right > (typeof window === 'undefined' ? 0 : window.innerWidth / 2) - SIZE / 2 : true
   const onTop = position ? position.bottom > (typeof window === 'undefined' ? 0 : window.innerHeight / 2) - SIZE / 2 : false
   const placement = position && typeof window !== 'undefined' ? {
     ...(onLeft ? { left: window.innerWidth - position.right - SIZE } : { right: position.right }),
@@ -226,7 +227,7 @@ export function LinkoAssistant() {
   } : undefined
 
   return (
-    <div style={placement} className={`fixed z-50 flex gap-3 print:hidden ${onTop ? 'flex-col-reverse' : 'flex-col'} ${onLeft ? 'items-start' : 'items-end'} ${position ? '' : 'bottom-20 right-4 lg:bottom-6 lg:right-6'}`}>
+    <div style={placement} className={`fixed z-50 flex gap-3 print:hidden ${onTop ? 'flex-col-reverse' : 'flex-col'} ${onLeft ? 'items-start' : 'items-end'} ${position ? '' : 'bottom-20 left-4 lg:bottom-6 lg:left-[16.5rem]'}`}>
       {panel.mounted && (
         <section aria-label="Linko, assistente virtual" onAnimationEnd={panel.onAnimationEnd}
           className={`${panel.className} flex h-[min(540px,calc(100dvh-14rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xl`}>
