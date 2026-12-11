@@ -4,7 +4,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { createLoader } = require('./helpers/load-typescript.cjs')
 
-const load = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto'), zod: require('zod'), react: { useMemo: fn => fn() } })
+const load = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto'), 'node:fs': require('node:fs'), 'node:path': require('node:path'), zod: require('zod'), react: { useMemo: fn => fn() } })
 const tools = load('lib/assistant/tools.ts')
 const { linkoFormValues } = load('lib/assistant/linko-form-values.ts')
 const { shipmentFormSchema } = load('components/shipments/form/schema.ts')

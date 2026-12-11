@@ -10,7 +10,7 @@ import { LinkoPickupCard } from './LinkoPickupCard'
 import { LinkoQuoteCard } from './LinkoQuoteCard'
 import type { LinkoCard } from '@/lib/assistant/tools'
 
-type Mood = 'awake' | 'falling' | 'asleep' | 'waking'
+type Mood = 'awake' | 'falling' | 'asleep' | 'waking' | 'party'
 type Msg = { role: 'user' | 'assistant'; text: string; id?: string; rating?: 1 | -1 | 0; pending?: boolean; card?: LinkoCard; done?: LinkoCardDone }
 /** The server sends a draft-shipment / price card after this character (see /api/assistente). */
 const CARD_SEPARATOR = '\u001e'
@@ -23,10 +23,33 @@ const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
   falling: { name: 'adormecer', loop: false },
   asleep: { name: 'dormir', loop: true },
   waking: { name: 'acordar', loop: false },
+  party: { name: 'festa', loop: false },
+}
+/** Clips that already have a Safari (HEVC-alpha) .mov. A newer clip falls back to the closest one until its .mov is added
+ *  (scripts/linko-mov.sh, run on a Mac): Safari then shows Linko without the hat or confetti, never a black box. */
+const MOV = new Set(['acordado', 'adormecer', 'dormir', 'acordar'])
+const MOV_FALLBACK: Record<string, string> = { festa: 'acordado' }
+function clipSources(name: string, natal: boolean) {
+  const full = natal ? `natal-${name}` : name
+  return { mov: [full, name, MOV_FALLBACK[name]].find(n => n && MOV.has(n)), webm: full }
+}
+/** From /api/assistente (GET): season, milestone to celebrate, last shipment to dream about, proactive notices. */
+type Extras = { season: 'natal' | null; milestone: { n: number; day: string } | null; dream: { guia: string; localidade: string } | null
+  notices: { id: string; text: string; ask: string }[] }
+type Bubble = { kind: 'party' | 'notice'; text: string; ask?: string }
+const seenKey = (clientId: string, what: string) => `linko:visto:${clientId}:${what}`
+const seen = (key: string) => { try { return localStorage.getItem(key) === '1' } catch { return true } }
+const markSeen = (key: string) => { try { localStorage.setItem(key, '1') } catch { /* storage unavailable */ } }
+/** «100.º», «1000.º», «10 000.º» as written in Portugal; the first one has its own words. */
+export function milestoneText(n: number, name: string) {
+  const who = name ? `, ${name}` : ''
+  return n === 1 ? `Parabéns pelo primeiro envio com a Linke${who}! 🎉` : `Parabéns${who}! É o seu ${n.toLocaleString('pt-PT')}.º envio com a Linke. 🎉`
 }
 const MOODS = Object.keys(CLIPS) as Mood[]
 /** While asleep he shows zZz; now and then one dream appears (never the same twice in a row). */
 const DREAMS = ['osso', 'gato', 'peixe', 'frango', 'encomenda', 'camiao']
+/** December: presents and a tree join the dreams. 'envio' is the client's own last shipment (named in a balloon). */
+const CHRISTMAS_DREAMS = ['presente', 'arvore']
 const DREAM_EVERY_MS: [number, number] = [7_000, 16_000]
 const DREAM_SHOW_MS = 2_500
 /** Page inactivity before Linko falls asleep. */
@@ -70,6 +93,9 @@ export function LinkoAssistant() {
   const [dream, setDream] = useState<string | null>(null)
   const [reduced, setReduced] = useState(false)
   const [hello, setHello] = useState(false)
+  const [extras, setExtras] = useState<Extras | null>(null)
+  const [bubble, setBubble] = useState<Bubble | null>(null)
+  const natal = extras?.season === 'natal'
   const [messages, setMessages] = useState<Msg[]>([])
   const [conversationId, setConversationId] = useState('')
   const [input, setInput] = useState('')
@@ -149,6 +175,27 @@ export function LinkoAssistant() {
   }, [client.id, conversationId, messages])
   useEffect(() => { if (!hello) return; const t = setTimeout(() => setHello(false), 7000); return () => clearTimeout(t) }, [hello])
 
+  // Once per page load, when the server answers: a milestone party first, else one proactive notice not seen before.
+  const greeted = useRef(false)
+  useEffect(() => {
+    if (!extras || greeted.current) return
+    greeted.current = true
+    const m = extras.milestone, partyKey = m ? seenKey(client.id, `marco:${m.n}`) : ''
+    const notice = extras.notices.find(n => !seen(seenKey(client.id, `aviso:${n.id}`)))
+    const t = setTimeout(() => {
+      if (m && !seen(partyKey)) {
+        markSeen(partyKey); setHello(false)
+        setBubble({ kind: 'party', text: milestoneText(m.n, greetName) })
+        setMood(current => current === 'awake' && !reduced ? 'party' : current)
+      } else if (notice) {
+        markSeen(seenKey(client.id, `aviso:${notice.id}`)); setHello(false)
+        setBubble({ kind: 'notice', text: notice.text, ask: notice.ask })
+      }
+    }, 1200)
+    return () => clearTimeout(t)
+  }, [extras, client.id, greetName, reduced])
+  useEffect(() => { if (!bubble) return; const t = setTimeout(() => setBubble(null), bubble.kind === 'party' ? 9000 : 15000); return () => clearTimeout(t) }, [bubble])
+
   // Falls asleep after a while with no activity on the page, unless the chat is open.
   useEffect(() => {
     if (panel.open || mood !== 'awake') return
@@ -199,15 +246,17 @@ export function LinkoAssistant() {
   const [capabilities, setCapabilities] = useState<string[]>([])
   useEffect(() => {
     let active = true
-    fetch(`/api/assistente?clientId=${encodeURIComponent(client.id)}`).then(r => r.json()).then((d: { available?: boolean; capabilities?: string[] }) => {
+    fetch(`/api/assistente?clientId=${encodeURIComponent(client.id)}`).then(r => r.json()).then((d: { available?: boolean; capabilities?: string[]; extras?: Extras }) => {
       if (!active) return
       setAvailable(d.available === true); setCapabilities(Array.isArray(d.capabilities) ? d.capabilities : [])
+      setExtras(d.extras && typeof d.extras === 'object' ? { ...d.extras, notices: Array.isArray(d.extras.notices) ? d.extras.notices : [] } : null)
     }, () => { if (active) setAvailable(false) })
     return () => { active = false }
   }, [client.id])
 
   const onClipEnded = (m: Mood) => {
     if (m === 'falling') setMood('asleep')
+    if (m === 'party') setMood('awake')
     if (m === 'waking') { setMood('awake'); if (openAfterWake.current) { openAfterWake.current = false; openChat() } }
   }
 
@@ -280,17 +329,18 @@ export function LinkoAssistant() {
     let timer: ReturnType<typeof setTimeout>, last = ''
     const wait = () => { timer = setTimeout(show, DREAM_EVERY_MS[0] + Math.random() * (DREAM_EVERY_MS[1] - DREAM_EVERY_MS[0])) }
     const show = () => {
-      const options = DREAMS.filter(d => d !== last)
+      const all = [...DREAMS, ...(natal ? CHRISTMAS_DREAMS : []), ...(extras?.dream ? ['envio', 'envio'] : [])]
+      const options = all.filter(d => d !== last)
       last = options[Math.floor(Math.random() * options.length)]
       setDream(last)
       timer = setTimeout(() => { setDream(null); wait() }, DREAM_SHOW_MS)
     }
     wait()
     return () => { clearTimeout(timer); setDream(null) }
-  }, [mood, reduced])
+  }, [mood, reduced, natal, extras?.dream])
 
   const sleeping = mood === 'asleep' || mood === 'falling'
-  const still = sleeping ? '/linko/linko-dormir.png' : '/linko/linko-acordado.png'
+  const still = `/linko/linko-${natal ? 'natal-' : ''}${sleeping ? 'dormir' : 'acordado'}.png`
 
   // Once moved, the chat opens toward the side of the screen with more room.
   // Default corner: bottom-right.
@@ -384,7 +434,20 @@ export function LinkoAssistant() {
           className={`absolute -top-1 ${onLeft ? '-right-1' : '-left-1'} z-10 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-bg)] text-[var(--text-tertiary)] shadow-md lg:hidden`}>
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>}
-        {hello && available && !panel.open && !sleeping && (
+        {bubble && !panel.open && (
+          <button type="button" onClick={() => { const question = bubble.ask; setBubble(null); if (question) { openChat(); void ask(question) } }}
+            className={`absolute bottom-3 ${onLeft ? 'left-[calc(100%+10px)]' : 'right-[calc(100%+10px)]'} w-max max-w-[240px] rounded-xl border px-3 py-2 text-left text-xs shadow-lg ${bubble.kind === 'party'
+              ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]' : 'border-[var(--border-subtle)] bg-[var(--surface-bg)] text-[var(--text-primary)]'}`}>
+            {bubble.text}
+            {bubble.ask && <span className="mt-1 block font-semibold text-[var(--accent)]">Ver com o Linko →</span>}
+          </button>
+        )}
+        {!bubble && dream === 'envio' && extras?.dream && mood === 'asleep' && !panel.open && (
+          <div aria-hidden="true" className={`pointer-events-none absolute top-2 ${onLeft ? 'left-[calc(100%+6px)]' : 'right-[calc(100%+6px)]'} w-max max-w-[200px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-[11px] italic text-[var(--text-secondary)] shadow-md`}>
+            Zzz… a sonhar com o envio <span className="font-semibold not-italic text-[var(--text-primary)]">{extras.dream.guia}</span>{extras.dream.localidade ? ` para ${extras.dream.localidade}` : ''}
+          </div>
+        )}
+        {hello && !bubble && available && !panel.open && !sleeping && (
           <div className={`absolute bottom-3 ${onLeft ? 'left-[calc(100%+10px)]' : 'right-[calc(100%+10px)]'} w-max max-w-[220px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-lg`}>
             {hi} Sou o Linko. Precisa de ajuda?
           </div>
@@ -398,13 +461,13 @@ export function LinkoAssistant() {
             // eslint-disable-next-line @next/next/no-img-element -- static frame for reduced motion
             <img src={still} alt="" className="h-full w-full object-contain" />
           ) : MOODS.map(m => (
-            <video key={m} ref={el => { videos.current[m] = el }} muted playsInline preload="auto" loop={CLIPS[m].loop}
-              autoPlay={m === 'awake'} poster={m === 'awake' ? '/linko/linko-acordado.png' : undefined}
+            <video key={`${m}-${natal}`} ref={el => { videos.current[m] = el }} muted playsInline preload={m === 'party' && !extras?.milestone ? 'none' : 'auto'} loop={CLIPS[m].loop}
+              autoPlay={m === 'awake'} poster={m === 'awake' ? still : undefined}
               onEnded={() => onClipEnded(m)} aria-hidden="true"
               className={`absolute inset-0 h-full w-full object-contain ${m === mood ? 'opacity-100' : 'opacity-0'}`}>
               {/* Safari/iOS can't show WebM transparency (black box): it takes the HEVC-alpha .mov; other browsers skip it. */}
-              <source src={`/linko/linko-${CLIPS[m].name}.mov`} type='video/quicktime; codecs="hvc1"' />
-              <source src={`/linko/linko-${CLIPS[m].name}.webm`} type="video/webm" />
+              {clipSources(CLIPS[m].name, natal).mov && <source src={`/linko/linko-${clipSources(CLIPS[m].name, natal).mov}.mov`} type='video/quicktime; codecs="hvc1"' />}
+              <source src={`/linko/linko-${clipSources(CLIPS[m].name, natal).webm}.webm`} type="video/webm" />
             </video>
           ))}
           {mood === 'asleep' && !reduced && <>
@@ -412,7 +475,7 @@ export function LinkoAssistant() {
             <span aria-hidden="true" className={`pointer-events-none absolute left-[60%] top-[26%] font-bold text-[var(--accent)] transition-opacity duration-500 ${dream ? 'opacity-0' : 'opacity-100'}`}>
               {['z', 'Z', 'z'].map((z, i) => <span key={i} className="linko-z absolute" style={{ left: `${i * 9}px`, fontSize: `${11 + i * 3}px`, animationDelay: `${i * 0.7}s` }}>{z}</span>)}
             </span>
-            {DREAMS.map(d => (
+            {[...DREAMS, ...CHRISTMAS_DREAMS, 'envio'].map(d => (
               // eslint-disable-next-line @next/next/no-img-element -- small transparent overlay, same frame as the video
               <img key={d} src={`/linko/sonhos/${d}.png`} alt="" aria-hidden="true" className={`pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-700 ${dream === d ? 'opacity-100' : 'opacity-0'}`} />
             ))}

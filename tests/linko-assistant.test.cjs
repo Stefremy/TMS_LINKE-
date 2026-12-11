@@ -209,7 +209,7 @@ test('the route checks origin, sign-in and the API key, and never sends the key 
   assert.doesNotMatch(widget, /ANTHROPIC|dangerouslySetInnerHTML/)
 })
 
-const tools = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto'), zod: require('zod') })('lib/assistant/tools.ts')
+const tools = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto'), 'node:fs': fs, 'node:path': path, zod: require('zod') })('lib/assistant/tools.ts')
 const SHIP = { id: 's1', tracking_number: 'LTK1234567', carrier_tracking_number: 'DA123456789PT', status: 'em_transito', ops_substatus: null, recipient_name: 'Maria Silva',
   recipient_zip4: '4800', recipient_zip3: '019', service_type: 'Linke Expresso', carrier_code: 'ctt', created_at: '2026-12-09T10:00:00Z', updated_at: '2026-12-10T09:00:00Z', buy_price: 2.1, sell_price: 4.5 }
 

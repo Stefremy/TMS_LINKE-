@@ -105,6 +105,20 @@ export function LinkoSettingsClient({ initial }: { initial: LinkoAdminData }) {
             ))}
             <p className="pt-1 text-xs text-[var(--text-secondary)]">Explicar como funciona o TMS está sempre ligado. Uma função desligada: o Linko indica onde a fazer no TMS.</p>
           </section>
+          <section className={`${card} space-y-2`}>
+            <h2 className="text-sm font-semibold">Personalidade e avisos</h2>
+            {initial.extras.map(e => (
+              <label key={e.id} className="flex items-center gap-3 text-sm">
+                <input type="checkbox" checked={s.extras[e.id]} onChange={ev => setS({ ...s, extras: { ...s.extras, [e.id]: ev.target.checked } })} className="h-4 w-4 accent-[var(--accent)]" />
+                {e.label}
+              </label>
+            ))}
+            <div className="pt-2">
+              <label htmlFor="linko-natal" className="mb-1.5 block text-sm font-semibold">Último dia para enviar antes do Natal</label>
+              <input id="linko-natal" type="date" value={s.christmasLastDay ?? ""} onChange={e => setS({ ...s, christmasLastDay: e.target.value || null })} className={input} />
+              <p className="mt-1 max-w-xl text-xs text-[var(--text-secondary)]">Atualize todos os anos com a data das transportadoras. Em branco, o Linko não indica uma data e manda falar com a equipa. Os feriados nacionais já são calculados automaticamente.</p>
+            </div>
+          </section>
         </div>
       )}
 

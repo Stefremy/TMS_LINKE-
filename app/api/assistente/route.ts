@@ -10,6 +10,7 @@ import { LINKO_TOOLS, runLinkoTool, type LinkoCard } from "@/lib/assistant/tools
 import { finishLinkoTurn, startLinkoTurn, updateLinkoFeedback } from "@/lib/assistant/server"
 import { LINKO_MAX_OUTPUT_TOKENS, linkoApiKey } from "@/lib/assistant/config"
 import { LINKO_CAPABILITIES, linkoBlockedReason, linkoToolAllowed, readLinkoSettings } from "@/lib/assistant/settings"
+import { loadLinkoExtras } from "@/lib/assistant/extras"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
 
     // Tools only ever see the client authorized for this turn.
     let card: LinkoCard | null = null
-    const events = runLinko(apiKey, payload, (name, input) => (linkoToolAllowed(settings, name) ? runLinkoTool(db, turn.scope, name, input, next => { card = next }) : Promise.resolve('{"erro":"Função desligada pela Linke."}')), fetch, request.signal)
+    const events = runLinko(apiKey, payload, (name, input) => (linkoToolAllowed(settings, name) ? runLinkoTool(db, turn.scope, name, input, next => { card = next }, { christmasLastDay: settings.christmasLastDay }) : Promise.resolve('{"erro":"Função desligada pela Linke."}')), fetch, request.signal)
     // Wait for the first event so an upstream refusal becomes a normal JSON error, not a broken stream.
     let first: IteratorResult<LinkoStreamEvent, void>
     try { first = await events.next() } catch (error) {
@@ -123,7 +124,10 @@ export async function GET(request: Request) {
     const settings = linkoApiKey() ? await readLinkoSettings(db, scope.tenant) : null
     const blocked = settings ? await linkoBlockedReason(db, scope.tenant, scope.client, settings) : UNAVAILABLE
     // Enabled capabilities: the widget only offers shortcuts to what is switched on.
-    return reply({ available: !blocked, reason: blocked || undefined, capabilities: blocked || !settings ? [] : Object.keys(settings.capabilities).filter(id => settings.capabilities[id as keyof typeof settings.capabilities]) })
+    const capabilities = blocked || !settings ? [] : Object.keys(settings.capabilities).filter(id => settings.capabilities[id as keyof typeof settings.capabilities])
+    // Season, milestone, dream and notices: plain reads, no AI. A failure here never hides Linko.
+    const extras = !blocked && settings ? await loadLinkoExtras(db, scope, settings).catch(error => { console.error("[linko] extras", error); return undefined }) : undefined
+    return reply({ available: !blocked, reason: blocked || undefined, capabilities, extras })
   } catch { return reply({ available: false }) }
 }
 

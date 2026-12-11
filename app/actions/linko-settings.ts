@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/auth/context"
 import { createAdminClient } from "@/lib/supabase/server"
 import { linkoApiKey } from "@/lib/assistant/config"
 import {
-  LINKO_CAPABILITIES, LINKO_MODELS, linkoCostUsd, linkoMonthStart, readLinkoAnswers, readLinkoSettings, saveLinkoSettings, type LinkoSettings,
+  LINKO_CAPABILITIES, LINKO_EXTRAS, LINKO_MODELS, linkoCostUsd, linkoMonthStart, readLinkoAnswers, readLinkoSettings, saveLinkoSettings, type LinkoSettings,
 } from "@/lib/assistant/settings"
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -50,6 +50,7 @@ export async function getLinkoAdminAction() {
     settings,
     models: LINKO_MODELS.map(m => ({ id: m.id, label: m.label })),
     capabilities: LINKO_CAPABILITIES.map(c => ({ id: c.id, label: c.label })),
+    extras: LINKO_EXTRAS.map(e => ({ id: e.id, label: e.label })),
     clients: clients.map(c => ({ id: c.id, name: c.name || "Cliente" })),
     apiKeyConfigured: Boolean(linkoApiKey()),
     usage: {

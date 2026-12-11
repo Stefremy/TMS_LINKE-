@@ -13,6 +13,11 @@ import { normalizeOrderPostal } from "@/lib/ecommerce/order-shipment-prefill"
 import { requiresShipmentDimensions } from "@/lib/services/shipments/parcel-dimensions"
 import { isDestinationPostalReady } from "@/lib/services/shipment-service-options"
 import { isShipmentDestinationAvailable } from "@/lib/services/shipment-destination-policy"
+import { lookupPostalCode } from "@/lib/services/geo/postal-code.service"
+import { getCttPickupCutoff } from "@/lib/ctt-pickup-cutoff"
+import { canInvoiceShipment } from "@/lib/billing/shipment-eligibility"
+import { checkAddress } from "./address-check"
+import { addDays, holidayOn, lisbonDay, shortDay, upcomingHolidays, weekday } from "./calendar"
 
 /**
  * Read-only tools Linko may call. Every query is bound to the client authorized for this chat
@@ -95,7 +100,78 @@ export const LINKO_TOOLS = [
     description: "Pedidos de recolha deste cliente (mais recentes primeiro): dia e período, estado, transportadora e referência.",
     input_schema: { type: "object", properties: { limite: { type: "integer", minimum: 1, maximum: 10 } } },
   },
+  {
+    name: "resumo_gastos",
+    description: "Resumo dos gastos deste cliente em envios num período: número de envios, total e média por envio (sem IVA, como no Painel), por zona (Continente, Madeira, Açores, Espanha, outros países), os distritos com envio mais caro em média, devoluções e envios em incidência.",
+    input_schema: { type: "object", properties: { periodo: { type: "string", enum: ["este_mes", "mes_passado", "ultimos_30_dias", "este_ano"], description: "este_mes se o cliente não disser" } } },
+  },
+  {
+    name: "consultar_prazos",
+    description: "Prazos para este cliente: hoje, feriados nacionais nos próximos 60 dias, hora-limite para pedir uma recolha hoje (pela morada do cliente) e o último dia para enviar antes do Natal, se a Linke o tiver indicado.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "validar_morada",
+    description: "Verifica uma morada de Portugal ou Espanha: se o código postal existe, se a localidade corresponde ao código postal, se a rua aparece nas ruas desse código e se a morada tem número de porta. Usar quando o cliente pede para confirmar uma morada ou antes de preparar um envio com morada duvidosa.",
+    input_schema: { type: "object", properties: {
+      morada: { type: "string" }, codigo_postal: { type: "string" }, localidade: { type: "string" }, pais: { type: "string", description: "PT ou ES (PT se o cliente não disser)" },
+    }, required: ["codigo_postal"] },
+  },
 ]
+
+type SpendRow = { status: string | null; sell_price: number | string | null; recipient_country: string | null; recipient_postal: string | null; recipient_zip4: string | null; created_at: string }
+
+/** Inclusive Lisbon-day range for a resumo_gastos period. */
+export function spendingRange(period: unknown, today: string): { from: string; to: string; label: string } {
+  const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))]
+  if (period === "mes_passado") {
+    const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1, start = `${py}-${String(pm).padStart(2, "0")}-01`
+    return { from: start, to: addDays(`${y}-${String(m).padStart(2, "0")}-01`, -1), label: "mês passado" }
+  }
+  if (period === "ultimos_30_dias") return { from: addDays(today, -29), to: today, label: "últimos 30 dias" }
+  if (period === "este_ano") return { from: `${y}-01-01`, to: today, label: `ano de ${y}` }
+  return { from: `${today.slice(0, 7)}-01`, to: today, label: "este mês" }
+}
+
+/** Zone of a destination, the way clients think about prices. */
+export function spendingZone(country: string | null | undefined, zip4: number) {
+  const c = String(country || "PT").toUpperCase()
+  if (c === "ES") return "Espanha"
+  if (c !== "PT") return "Outros países"
+  if (zip4 >= 9000 && zip4 < 9500) return "Madeira"
+  if (zip4 >= 9500 && zip4 < 10000) return "Açores"
+  return "Continente"
+}
+
+/** Totals for resumo_gastos (pure: tested on its own). `district` maps a Portuguese CP4 to its district. */
+export function summarizeSpending(rows: SpendRow[], district: (zip4: string) => string | undefined) {
+  const shipped = rows.filter(r => canInvoiceShipment(r))
+  const cents = (r: SpendRow) => Math.round(Number(r.sell_price || 0) * 100)
+  type Group = { envios: number; cents: number }
+  const add = (map: Map<string, Group>, key: string, r: SpendRow) => { const g = map.get(key) || { envios: 0, cents: 0 }; g.envios++; g.cents += cents(r); map.set(key, g) }
+  const zones = new Map<string, Group>(), districts = new Map<string, Group>()
+  for (const r of shipped) {
+    const zip4 = String(r.recipient_zip4 || r.recipient_postal || "").replace(/\D/g, "").slice(0, 4)
+    const zone = spendingZone(r.recipient_country, Number(zip4) || 0)
+    add(zones, zone, r)
+    if (zone === "Continente" && zip4.length === 4) { const d = district(zip4); if (d) add(districts, d, r) }
+  }
+  const total = shipped.reduce((sum, r) => sum + cents(r), 0)
+  const row = ([zona, g]: [string, Group]) => ({ zona, envios: g.envios, total_sem_iva: euros(g.cents), media_por_envio_sem_iva: euros(Math.round(g.cents / g.envios)), _avg: g.cents / g.envios })
+  const byZone = [...zones].map(row).sort((a, b) => b._avg - a._avg)
+  const priciest = byZone.filter(z => z.envios >= 3)[0] ?? byZone[0]
+  return {
+    envios: shipped.length, total_sem_iva: euros(total), media_por_envio_sem_iva: shipped.length ? euros(Math.round(total / shipped.length)) : undefined,
+    zona_mais_cara_em_media: priciest?.zona,
+    por_zona: byZone.map(({ _avg, ...z }) => { void _avg; return z }),
+    distritos_mais_caros_em_media: [...districts].map(row).filter(d => d.envios >= 3).sort((a, b) => b._avg - a._avg).slice(0, 3).map(({ zona, envios, media_por_envio_sem_iva }) => ({ distrito: zona, envios, media_por_envio_sem_iva })),
+    devolucoes: shipped.filter(r => r.status === "devolvido").length,
+    em_incidencia_agora: shipped.filter(r => r.status === "incidencia" || r.status === "com_incidencia").length,
+  }
+}
+
+/** Options the route passes in: the Christmas date set in Ops and the clock (tests). */
+export type LinkoToolOptions = { christmasLastDay?: string | null; now?: Date }
 
 type Row = { id: string; tracking_number: string | null; carrier_tracking_number: string | null; status: string | null; ops_substatus: string | null
   recipient_name: string | null; recipient_zip4: string | null; recipient_zip3: string | null; service_type: string | null; carrier_code: string | null; created_at: string; updated_at: string | null }
@@ -215,12 +291,16 @@ export function linkoQuote(args: Record<string, unknown>): { card?: LinkoCard; m
 }
 
 /** Runs one tool call and returns its result as compact JSON text for the model. `onCard` receives a card to show under the answer. */
-export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, name: string, input: unknown, onCard?: (card: LinkoCard) => void): Promise<string> {
+export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, name: string, input: unknown, onCard?: (card: LinkoCard) => void, options: LinkoToolOptions = {}): Promise<string> {
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
   if (name === "preparar_envio" || name === "simular_preco") {
     const { card, missing } = linkoDraft(name, args)
     if (!card) return JSON.stringify({ cartao_mostrado: false, faltam: missing, nota: "Pede ao cliente só o que falta, numa frase. Não inventes." })
     onCard?.(card)
+    const avisos = name === "preparar_envio" && card.kind === "envio"
+      ? checkAddress({ country: card.draft.recipientCountry, postal: card.draft.recipientPostal, city: card.draft.recipientCity, address: card.draft.recipientAddress }, lookupPostalCode).problems : []
+    if (avisos.length) return JSON.stringify({ cartao_mostrado: true, avisos_morada: avisos,
+      nota: "O cartão aparece por baixo da tua resposta. Antes de mais nada, diz ao cliente, numa frase curta, o que parece errado na morada (avisos_morada) e pede-lhe para confirmar ou corrigir antes de carregar em «Emitir etiqueta». Não alteres os dados tu. Não digas preços nem que o envio já foi criado." })
     return JSON.stringify({ cartao_mostrado: true, nota: name === "preparar_envio"
       ? "O cartão com os dados e o preço aparece por baixo da tua resposta. Diz numa frase curta para conferir os dados e escolher o serviço, e carregar em «Emitir etiqueta». Não digas preços nem que o envio já foi criado."
       : "O cartão com os serviços e os preços aparece por baixo da tua resposta. Diz numa frase curta que os preços estão no cartão. Não digas valores." })
@@ -295,6 +375,46 @@ export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, na
     const rows = (data || []).map(row => row.details as ClientPickupRequest).filter(r => r?.client_id === scope.client && r.pickup)
     return JSON.stringify({ hoje: day(new Date().toISOString()), total: rows.length, recolhas: rows.map(r => ({ pedido: r.reference, quando: pickupWhen(r).label, estado: PICKUP_STATUS[r.status] || r.status,
       transportadora: r.carrier_name, referencia_transportadora: r.carrier_reference, motivo_cancelamento: r.cancel_reason, pedido_em: day(r.created_at) })) })
+  }
+  if (name === "validar_morada") {
+    const check = checkAddress({ country: text(args.pais, 4) || "PT", postal: text(args.codigo_postal, 20), city: text(args.localidade, 100), address: text(args.morada, 200) }, lookupPostalCode)
+    return JSON.stringify({ morada_parece_certa: check.ok, problemas: check.problems, codigo_postal: check.postal, localidade_do_codigo_postal: check.expectedCity, concelho: check.municipality,
+      nota: check.ok ? "Diz que a morada parece correta segundo a base dos CTT; o número de porta não é verificado." : "Explica os problemas numa frase cada e pede ao cliente para confirmar com o destinatário. Não inventes a morada certa." })
+  }
+  if (name === "consultar_prazos") {
+    const now = options.now ?? new Date(), today = lisbonDay(now), tomorrow = addDays(today, 1)
+    const { data: client } = await db.from("clients").select("postal_code").eq("tenant_id", scope.tenant).eq("id", scope.client).maybeSingle()
+    const postal = String(client?.postal_code || "")
+    const cutoff = postal ? getCttPickupCutoff({ postalCode: postal, country: "PT", destination: "PT", date: today, period: "09:00-19:00" }, now) : null
+    const xmas = options.christmasLastDay ?? null
+    return JSON.stringify({
+      hoje: `${weekday(today)}, ${shortDay(today)}`,
+      feriado_hoje: holidayOn(today)?.name, feriado_amanha: holidayOn(tomorrow)?.name,
+      proximos_feriados_nacionais: upcomingHolidays(today, 60).map(h => ({ dia: `${weekday(h.day)}, ${shortDay(h.day)}`, feriado: h.name })),
+      recolha_hoje: cutoff ? { estado: cutoff.title, hora_limite: cutoff.cutoff, detalhe: cutoff.message, codigo_postal_da_recolha: postal } : { nota: "Sem código postal de recolha na ficha do cliente: indica o menu Recolhas, onde aparece a hora-limite." },
+      recolha_para_espanha_ou_internacional: "Pedido até às 12:00 do dia da recolha (CTT, canal Webservices).",
+      natal: xmas ? { ultimo_dia_para_enviar: `${weekday(xmas)}, ${shortDay(xmas)}`, ja_passou: today > xmas } : { nota: "A Linke ainda não indicou o último dia antes do Natal: sugere falar com a equipa." },
+      nota: "Feriados nacionais apenas (os municipais variam). Nos feriados normalmente não há recolhas nem entregas. A hora-limite é de referência da tabela CTT: não garante a recolha.",
+    })
+  }
+  if (name === "resumo_gastos") {
+    const today = lisbonDay(options.now ?? new Date()), range = spendingRange(args.periodo, today)
+    // A day of margin each side for the Lisbon/UTC offset; the exact Lisbon day is checked below.
+    const from = `${addDays(range.from, -1)}T00:00:00Z`, to = `${addDays(range.to, 1)}T23:59:59Z`
+    const rows: SpendRow[] = []
+    for (let page = 0; page < 50; page++) {
+      const { data, error } = await db.from("shipments").select("status, sell_price, recipient_country, recipient_postal, recipient_zip4, created_at")
+        .eq("tenant_id", scope.tenant).eq("client_id", scope.client).gte("created_at", from).lte("created_at", to)
+        .order("created_at", { ascending: true }).range(page * 1000, page * 1000 + 999)
+      if (error) throw new Error("spending lookup failed")
+      rows.push(...((data || []) as SpendRow[]))
+      if (!data || data.length < 1000) break
+    }
+    const inRange = rows.filter(r => { const d = lisbonDay(new Date(r.created_at)); return d >= range.from && d <= range.to })
+    const districts = new Map<string, string | undefined>()
+    const district = (zip4: string) => { if (!districts.has(zip4)) districts.set(zip4, lookupPostalCode(zip4, "PT")?.district || undefined); return districts.get(zip4) }
+    return JSON.stringify({ periodo: `${range.label} (${shortDay(range.from)} a ${shortDay(range.to)})`, ...summarizeSpending(inRange, district),
+      nota: "Valores dos envios sem IVA, como no Painel (rascunhos e anulados não contam). Não incluem cobranças. Para o valor faturado, ver consultar_faturas." })
   }
   return JSON.stringify({ erro: "Ferramenta desconhecida." })
 }

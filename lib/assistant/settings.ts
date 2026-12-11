@@ -23,7 +23,19 @@ export const LINKO_CAPABILITIES = [
   { id: "simular_preco", label: "Simular preço", tools: ["simular_preco"] },
   { id: "cotacao_internacional", label: "Envios internacionais: abrir o pedido de cotação já preenchido", tools: ["preparar_cotacao_internacional"] },
   { id: "criar_envio", label: "Preparar envios pelo chat (o cliente confirma e emite)", tools: ["preparar_envio"] },
+  { id: "gastos", label: "Resumo de gastos: total, por zona, devoluções e incidências", tools: ["resumo_gastos"] },
+  { id: "prazos", label: "Prazos: feriados, hora-limite de recolha e época de Natal", tools: ["consultar_prazos"] },
+  { id: "moradas", label: "Validar moradas (código postal, localidade e rua)", tools: ["validar_morada"] },
 ] as const
+
+/** Linko's personality touches and proactive notices (Ops › Configurações › Linko). */
+export const LINKO_EXTRAS = [
+  { id: "natal", label: "Gorro de Natal e sonhos de Natal em dezembro" },
+  { id: "marcos", label: "Festa nos marcos de envios (1.º, 10.º, 100.º, 1000.º…)" },
+  { id: "sonhoEnvio", label: "Sonhar com o último envio do cliente" },
+  { id: "avisos", label: "Avisos ao abrir o portal: moradas suspeitas, feriados e prazo de Natal" },
+] as const
+export type LinkoExtra = (typeof LINKO_EXTRAS)[number]["id"]
 export type LinkoCapability = (typeof LINKO_CAPABILITIES)[number]["id"]
 
 export type LinkoAccessMode = "all" | "only" | "except"
@@ -38,6 +50,9 @@ export type LinkoSettings = {
   access: { mode: LinkoAccessMode; clientIds: string[] }
   /** Per-client daily limit overrides. */
   clientLimits: Record<string, number>
+  extras: Record<LinkoExtra, boolean>
+  /** Last day to ship so it arrives before Christmas (YYYY-MM-DD), set by the team each year; null: Linko does not give a date. */
+  christmasLastDay: string | null
   updatedAt?: string
   updatedBy?: string
 }
@@ -57,6 +72,7 @@ export function linkoDefaults(env: NodeJS.ProcessEnv = process.env): LinkoSettin
     enabled: true, model, dailyLimit: linkoDailyLimit(env), monthlyBudgetUsd: null, credit: null,
     capabilities: Object.fromEntries(LINKO_CAPABILITIES.map(c => [c.id, true])) as Record<LinkoCapability, boolean>,
     access: { mode: "all", clientIds: [] }, clientLimits: {},
+    extras: Object.fromEntries(LINKO_EXTRAS.map(e => [e.id, true])) as Record<LinkoExtra, boolean>, christmasLastDay: null,
   }
 }
 
@@ -69,6 +85,7 @@ export function normalizeLinkoSettings(input: unknown, env: NodeJS.ProcessEnv = 
   const creditBalance = credit ? money(credit.balanceUsd) : null
   const ids = Array.isArray(access.clientIds) ? [...new Set(access.clientIds.filter((id): id is string => typeof id === "string" && UUID.test(id)))].slice(0, 2000) : []
   const limits = raw.clientLimits && typeof raw.clientLimits === "object" ? raw.clientLimits as Record<string, unknown> : {}
+  const extras = (raw.extras && typeof raw.extras === "object" ? raw.extras : {}) as Record<string, unknown>
   return {
     enabled: raw.enabled === undefined ? d.enabled : raw.enabled === true,
     model: LINKO_MODELS.find(m => m.id === raw.model)?.id ?? d.model,
@@ -78,6 +95,9 @@ export function normalizeLinkoSettings(input: unknown, env: NodeJS.ProcessEnv = 
     capabilities: Object.fromEntries(LINKO_CAPABILITIES.map(c => [c.id, caps[c.id] === undefined ? true : caps[c.id] === true])) as Record<LinkoCapability, boolean>,
     access: { mode: (["all", "only", "except"] as const).find(m => m === access.mode) ?? "all", clientIds: ids },
     clientLimits: Object.fromEntries(Object.entries(limits).filter(([id]) => UUID.test(id)).map(([id, v]) => [id, limit(v, 0)]).filter(([, v]) => v)),
+    extras: Object.fromEntries(LINKO_EXTRAS.map(e => [e.id, extras[e.id] === undefined ? true : extras[e.id] === true])) as Record<LinkoExtra, boolean>,
+    christmasLastDay: typeof raw.christmasLastDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.christmasLastDay)
+      && new Date(`${raw.christmasLastDay}T00:00:00Z`).toISOString().slice(0, 10) === raw.christmasLastDay ? raw.christmasLastDay : null,
     ...(typeof raw.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
     ...(typeof raw.updatedBy === "string" ? { updatedBy: raw.updatedBy } : {}),
   }
