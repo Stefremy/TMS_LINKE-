@@ -583,12 +583,14 @@ export async function scheduleCttPickupAction(input: {
   if (result.success && result.pickupNumber) {
     let recolhaId = ""
     try {
-      const { data: ins } = await supabase.from("recolhas").insert({
+      const { data: ins, error: insertError } = await supabase.from("recolhas").insert({
         tenant_id: tenantId,
         status: "Agendado",
         scheduled_date: input.date,
         ctt_pickup_id: result.pickupNumber,
       }).select("id").single()
+      // Supabase returns errors instead of throwing: without this the pickup silently missed the list.
+      if (insertError) { metadataSaved = false; console.error("Pickup accepted, but not saved in recolhas:", insertError.message) }
       recolhaId = ins?.id || ""
     } catch (dbErr) {
       console.warn("Could not insert into recolhas table:", errorMessage(dbErr))

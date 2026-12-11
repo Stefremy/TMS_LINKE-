@@ -54,8 +54,8 @@ export function upcomingHolidays(from: string, days: number) {
   return [...portugueseHolidays(year), ...portugueseHolidays(year + 1)].filter(h => h.day >= from && h.day <= until)
 }
 
-/** December in Lisbon: Linko wears the Christmas hat and dreams of presents. */
-export const isChristmasSeason = (day: string) => day.slice(5, 7) === "12"
+/** 2 December to 6 January (Dia de Reis), Lisbon day: Linko wears the Christmas hat and dreams of presents. */
+export const isChristmasSeason = (day: string) => { const md = day.slice(5, 10); return md >= "12-02" || md <= "01-06" }
 
 /** Milestones worth a party (number of shipments with the Linke). */
 export const LINKO_MILESTONES = [1, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000]

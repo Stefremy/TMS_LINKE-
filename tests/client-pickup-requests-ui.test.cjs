@@ -144,6 +144,7 @@ test('Ops prefills new bookings from the profile and uses the submitted contact 
   const jsx = (type, props) => ({ type, props: props || {} })
   const isolated = createLoader({ ...mocks, react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
     '@/app/actions/ctt': { scheduleCttPickupAction: () => { throw Error('Client requests must use guarded scheduling') } },
+    '@/app/actions/pickups': { searchPickupsAction: async () => ({ success: true, pickups: [], total: 0, page: 0 }) },
     '@/app/actions/client-pickup-requests': { scheduleClientPickupRequestAction: async (...args) => { calls.push(args); return { success: true, pickupNumber: 'CEX-FIXTURE', carrier_name: 'Correos Express' } } },
     './PickupManagement': { PickupDetailsDialog: () => null, PickupSearchPanel: () => null },
     './PickupCutoffNotice': { PickupCutoffNotice: () => null }, './CorreosCutoffNotice': { CorreosCutoffNotice: () => null }, './PickupStatus': { PickupStatus: () => null },

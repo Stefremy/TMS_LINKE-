@@ -81,6 +81,7 @@ export default async function RecolhasPage() {
       clientRequests={clientRequests.success ? clientRequests : undefined}
       clientRequestsError={clientRequests.success ? undefined : clientRequests.error}
       recolhas={mappedRecolhas}
+      recolhasTotal={recolhasResult.success ? recolhasResult.total : undefined}
       initialError={recolhasResult.success ? undefined : recolhasResult.error}
       clients={mappedClients}
       carrierConnections={mappedConnections}

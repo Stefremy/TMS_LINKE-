@@ -30,7 +30,7 @@ export const LINKO_CAPABILITIES = [
 
 /** Linko's personality touches and proactive notices (Ops › Configurações › Linko). */
 export const LINKO_EXTRAS = [
-  { id: "natal", label: "Gorro de Natal e sonhos de Natal em dezembro" },
+  { id: "natal", label: "Gorro de Natal e sonhos de Natal (2 de dezembro a 6 de janeiro)" },
   { id: "marcos", label: "Festa nos marcos de envios (1.º, 10.º, 100.º, 1000.º…)" },
   { id: "sonhoEnvio", label: "Sonhar com o último envio do cliente" },
   { id: "avisos", label: "Avisos ao abrir o portal: moradas suspeitas, feriados e prazo de Natal" },

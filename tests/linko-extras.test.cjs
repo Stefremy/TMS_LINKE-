@@ -39,8 +39,8 @@ test('Lisbon day, weekday and short day', () => {
   assert.equal(cal.weekday('2026-12-25'), 'sexta-feira')
   assert.equal(cal.shortDay('2026-12-08'), '08/12')
   assert.equal(cal.addDays('2026-12-31', 1), '2027-01-01')
-  assert.equal(cal.isChristmasSeason('2026-12-01'), true)
-  assert.equal(cal.isChristmasSeason('2026-11-30'), false)
+  for (const day of ['2026-12-02', '2026-12-25', '2026-12-31', '2027-01-01', '2027-01-06']) assert.equal(cal.isChristmasSeason(day), true, day)
+  for (const day of ['2026-11-30', '2026-12-01', '2027-01-07', '2026-07-15']) assert.equal(cal.isChristmasSeason(day), false, day)
 })
 
 test('milestones: the highest one reached', () => {

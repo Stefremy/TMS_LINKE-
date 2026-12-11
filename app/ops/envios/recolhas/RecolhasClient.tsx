@@ -29,7 +29,8 @@ import { scheduleCttPickupAction } from "@/app/actions/ctt"
 import { getCarrierLogo } from "@/lib/carrier-logos"
 import { DEFAULT_CTT_REQUESTER_PHONE, readPickupContact, readPickupRequester } from "@/lib/pickup-contact"
 import type { CTTPickupRequester } from "@/lib/services/ctt/ctt-types"
-import { formatPickupRequestTime, type PickupSummary } from "@/lib/pickup-management"
+import { PICKUP_PAGE_SIZE, formatPickupRequestTime, type PickupSummary } from "@/lib/pickup-management"
+import { searchPickupsAction } from "@/app/actions/pickups"
 import { PickupDetailsDialog, PickupSearchPanel } from "./PickupManagement"
 import { PickupCutoffNotice } from "./PickupCutoffNotice"
 import { CorreosCutoffNotice } from "./CorreosCutoffNotice"
@@ -78,6 +79,8 @@ interface RecolhasClientProps {
   initialError?: string
   requesterContact?: CTTPickupRequester
   recolhas: Recolha[]
+  /** All saved pickups; the list shows them PICKUP_PAGE_SIZE at a time. */
+  recolhasTotal?: number
   clients: MappedClient[]
   carrierConnections: CarrierConnection[]
 }
@@ -94,12 +97,30 @@ function todayDate() {
   }).format(new Date())
 }
 
-export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConnections, requesterContact, initialError, clientRequests = { requests: [], total: 0, page: 0 }, clientRequestsError }: RecolhasClientProps) {
+export function RecolhasClient({ recolhas: initialRecolhas, recolhasTotal, clients, carrierConnections, requesterContact, initialError, clientRequests = { requests: [], total: 0, page: 0 }, clientRequestsError }: RecolhasClientProps) {
   const router = useRouter()
   const [activeRequest, setActiveRequest] = React.useState<ClientPickupRequest | null>(null)
   const submissionLock = React.useRef(false)
   const [updatedPickups, setUpdatedPickups] = React.useState<Record<string, PickupSummary>>({})
-  const recolhas = initialRecolhas.map(row => updatedPickups[row.id] || row)
+  // Pages of the most recent pickups; the filters below apply to the page shown.
+  const [listPage, setListPage] = React.useState<{ rows: Recolha[]; total: number; page: number; loading: boolean; error: string }>(
+    { rows: initialRecolhas, total: recolhasTotal ?? initialRecolhas.length, page: 0, loading: false, error: "" })
+  // router.refresh() (e.g. after a new pickup) brings fresh first-page data: show it.
+  const [seenInitial, setSeenInitial] = React.useState(initialRecolhas)
+  if (seenInitial !== initialRecolhas) {
+    setSeenInitial(initialRecolhas)
+    setListPage({ rows: initialRecolhas, total: recolhasTotal ?? initialRecolhas.length, page: 0, loading: false, error: "" })
+  }
+  const goToPage = async (page: number) => {
+    setListPage(current => ({ ...current, loading: true, error: "" }))
+    try {
+      const result = await searchPickupsAction({ page })
+      if (!result.success) { setListPage(current => ({ ...current, loading: false, error: result.error })); return }
+      setListPage({ rows: result.pickups, total: result.total, page, loading: false, error: "" })
+    } catch { setListPage(current => ({ ...current, loading: false, error: "Não foi possível carregar esta página. Tente novamente." })) }
+  }
+  const listPages = Math.max(1, Math.ceil(listPage.total / PICKUP_PAGE_SIZE))
+  const recolhas = listPage.rows.map(row => updatedPickups[row.id] || row)
   const [view, setView] = React.useState<"list" | "search" | "form" | "requests">("requests")
   const [openedPickup, setOpenedPickup] = React.useState<PickupSummary | null>(null)
   const [loading, setLoading] = React.useState(false)
@@ -374,7 +395,7 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
           >
             Lista de Recolhas
             <span className="inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--surface-bg)] px-1.5 text-[11px] font-semibold leading-none text-[var(--text-primary)] tabular-nums">
-              {recolhas.length}
+              {listPage.total}
             </span>
           </button>
           <button
@@ -427,7 +448,7 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
                     : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                Todas ({recolhas.length})
+                Todas ({listPage.total})
               </button>
               <button
                 onClick={() => setCarrierFilter("ctt_expresso")}
@@ -482,8 +503,17 @@ export function RecolhasClient({ recolhas: initialRecolhas, clients, carrierConn
               <input type="date" value={dateTo} min={dateFrom || undefined} onChange={e => setDateTo(e.target.value)} className="mt-1 block rounded-lg border border-[var(--border-strong)] bg-[var(--surface-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]" />
             </label>
             {(dateFrom || dateTo) && <button type="button" onClick={() => { setDateFrom(""); setDateTo("") }} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]">Limpar datas</button>}
-            <p className="text-xs text-[var(--text-secondary)]">Filtra as recolhas recentes. Para pesquisar todo o histórico, use <button type="button" onClick={() => setView("search")} className="font-semibold text-[var(--accent)] underline">Pesquisar</button>.</p>
+            <p className="text-xs text-[var(--text-secondary)]">Os filtros aplicam-se à página mostrada. Para pesquisar todo o histórico, use <button type="button" onClick={() => setView("search")} className="font-semibold text-[var(--accent)] underline">Pesquisar</button>.</p>
             {invalidDateRange && <p role="alert" className="w-full text-xs text-red-700">A data final deve ser igual ou posterior à data inicial.</p>}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+            <span>Página {listPage.page + 1} de {listPages} · {listPage.total} recolha(s){listPage.loading && <Loader2 className="ml-2 inline h-3.5 w-3.5 animate-spin" />}</span>
+            <div className="flex gap-2">
+              <button type="button" disabled={listPage.loading || listPage.page === 0} onClick={() => void goToPage(listPage.page - 1)} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-50">Anterior</button>
+              <button type="button" disabled={listPage.loading || listPage.page + 1 >= listPages} onClick={() => void goToPage(listPage.page + 1)} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-50">Seguinte</button>
+            </div>
+            {listPage.error && <p role="alert" className="w-full text-red-700">{listPage.error}</p>}
           </div>
 
           {/* Table */}

@@ -43,6 +43,31 @@ const publicRequest = (request: SavedRequest, client = false): ClientPickupReque
   scheduled_date: request.scheduled_date, scheduled_period: request.scheduled_period,
 })
 const query = (db: ReturnType<typeof createAdminClient>, ctx: AuthContext) => db.from("audit_log").select("id,details,created_at").eq("tenant_id", ctx.tenant_id).eq("action", PICKUP_REQUEST_ACTION)
+/**
+ * A reference registered by hand (booked outside the TMS) must still appear in the pickup list, like an API booking.
+ * Skipped when the list already has it (the API path saves it itself). Never fails the completion: the request is done.
+ */
+async function ensurePickupListed(db: ReturnType<typeof createAdminClient>, ctx: AuthContext, request: SavedRequest) {
+  const reference = request.carrier_reference
+  if (!reference) return
+  try {
+    const existing = await db.from("recolhas").select("id").eq("tenant_id", ctx.tenant_id).eq("ctt_pickup_id", reference).limit(1).maybeSingle()
+    if (existing.error || existing.data) return
+    const inserted = await db.from("recolhas").insert({ tenant_id: ctx.tenant_id, status: "Agendado", scheduled_date: request.scheduled_date || request.pickup.date, ctt_pickup_id: reference }).select("id").single()
+    if (inserted.error || !inserted.data) throw new Error(inserted.error?.message || "insert failed")
+    const p = request.pickup
+    const metadata = await db.from("audit_log").insert({ tenant_id: ctx.tenant_id, action: "recolha_data", details: {
+      recolha_id: inserted.data.id, pickup_id: reference, carrier_code: request.carrier_name === "Correos Express" ? "correos_express" : "ctt_expresso", carrier_name: request.carrier_name,
+      client_id: request.client_id, client_request_id: request.id, sender_name: p.name, sender_address: p.address, sender_city: p.city, sender_zip: p.postal, sender_contact: p.contact,
+      sender_phone: p.phone, sender_email: p.email, sender_country: "PT", volumes: p.volumes, weight_kg: p.weightKg, heaviest_weight_kg: p.heaviestWeightKg,
+      period: request.scheduled_period || p.period, observations: p.notes, registered_manually: true, created_at: new Date().toISOString(), requested_by: ctx.user.id,
+    } })
+    if (metadata.error) throw new Error(metadata.error.message)
+  } catch (error) {
+    console.error("[recolhas] Manual reference saved on the request, but not added to the pickup list:", error instanceof Error ? error.message : error)
+  }
+}
+
 async function confirmationWarning(db: ReturnType<typeof createAdminClient>, ctx: AuthContext, request: SavedRequest) {
   try { await notifyPickupConfirmation(db, ctx.tenant_id, publicRequest(request)); return undefined }
   catch (error) { return `Pedido efetuado. Email de confirmação: ${error instanceof Error ? error.message : "não foi possível enviar. Tente novamente no histórico de pedidos efetuados."}` }
@@ -139,6 +164,7 @@ export async function completeClientPickupRequestAction(id: string, reference: s
       ...(scheduledDate ? { scheduled_date: scheduledDate } : {}), ...(scheduledPeriod ? { scheduled_period: scheduledPeriod } : {}) }
     const saved = await db.from("audit_log").update({ details: next }).eq("tenant_id", ctx.tenant_id).eq("action", PICKUP_REQUEST_ACTION).eq("id", id).eq("details->>status", request.status).select("id").maybeSingle()
     if (saved.error || !saved.data) throw new Error("O pedido foi atualizado por outro operador ou não foi possível guardar. Atualize a lista.")
+    await ensurePickupListed(db, ctx, next)
     refresh()
     return { success: true as const, request: publicRequest(next), email_warning: await confirmationWarning(db, ctx, next) }
   } catch (error) { return failure(error) }

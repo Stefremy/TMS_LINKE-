@@ -27,7 +27,7 @@ const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
 }
 /** Clips that already have a Safari (HEVC-alpha) .mov. A newer clip falls back to the closest one until its .mov is added
  *  (scripts/linko-mov.sh, run on a Mac): Safari then shows Linko without the hat or confetti, never a black box. */
-const MOV = new Set(['acordado', 'adormecer', 'dormir', 'acordar'])
+const MOV = new Set(['acordado', 'adormecer', 'dormir', 'acordar', 'festa', 'natal-acordado', 'natal-adormecer', 'natal-dormir', 'natal-acordar', 'natal-festa'])
 const MOV_FALLBACK: Record<string, string> = { festa: 'acordado' }
 function clipSources(name: string, natal: boolean) {
   const full = natal ? `natal-${name}` : name
@@ -48,7 +48,7 @@ export function milestoneText(n: number, name: string) {
 const MOODS = Object.keys(CLIPS) as Mood[]
 /** While asleep he shows zZz; now and then one dream appears (never the same twice in a row). */
 const DREAMS = ['osso', 'gato', 'peixe', 'frango', 'encomenda', 'camiao']
-/** December: presents and a tree join the dreams. 'envio' is the client's own last shipment (named in a balloon). */
+/** Christmas season (2 Dec – 6 Jan): presents and a tree join the dreams. 'envio' is the client's own last shipment (named in a balloon). */
 const CHRISTMAS_DREAMS = ['presente', 'arvore']
 const DREAM_EVERY_MS: [number, number] = [7_000, 16_000]
 const DREAM_SHOW_MS = 2_500

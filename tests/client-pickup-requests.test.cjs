@@ -8,7 +8,7 @@ const input = () => ({ date: new Date(Date.now() + 2 * 86400000).toISOString().s
   volumes: 1, weightKg: 3, heaviestWeightKg: 3, name: 'Armazém A', address: 'Rua A 1', city: 'Porto', postal: '4000-001', contact: 'Ana', phone: '912345678', email: '', notes: 'Campainha do armazém' })
 function harness(options = {}) {
   let role = options.role || 'client', allow = true
-  const tables = { audit_log: [], clients: [{ id: A, tenant_id: T }] }, db = fakeSupabase(tables, options.failure, { persistInserts: true }), calls = [], emails = [], staffEmails = [], cancelEmails = []
+  const tables = { audit_log: [], recolhas: [], clients: [{ id: A, tenant_id: T }] }, db = fakeSupabase(tables, options.failure, { persistInserts: true }), calls = [], emails = [], staffEmails = [], cancelEmails = []
   const ctx = () => ({ role, tenant_id: T, client_id: role === 'client' ? A : null, user: { id: 'trusted-actor' } })
   const auth = { requireUser: async permission => { if (!allow) throw Error('Forbidden'); assert.equal(permission, 'Pedidos de Recolha & Distribuição'); return ctx() },
     requireEmployee: async permission => { if (!allow || role === 'client') throw Error('Forbidden'); assert.equal(permission, 'Pedidos de Recolha & Distribuição'); return ctx() } }
@@ -239,6 +239,20 @@ test('manual completion requires a confirmed carrier reference and never calls a
   const before = h.db.writes.length
   assert.equal((await h.api.completeClientPickupRequestAction(ID, 'CEX123', 'Correos Express')).success, true)
   assert.equal(h.db.writes.length, before); assert.equal(h.calls.length, 0)
+})
+
+test('a manually registered reference appears in the pickup list once, with the client and address of the request', async () => {
+  const h = harness(); await h.request(); h.staff()
+  assert.equal((await h.api.completeClientPickupRequestAction(ID, '1884252/26', 'CTT Expresso')).success, true)
+  assert.equal(h.tables.recolhas.length, 1)
+  assert.equal(h.tables.recolhas[0].ctt_pickup_id, '1884252/26'); assert.equal(h.tables.recolhas[0].tenant_id, T); assert.equal(h.tables.recolhas[0].scheduled_date, input().date)
+  const data = h.tables.audit_log.find(row => row.action === 'recolha_data')
+  assert.equal(data.details.recolha_id, h.tables.recolhas[0].id); assert.equal(data.details.client_id, A); assert.equal(data.details.sender_address, 'Rua A 1')
+  // Already listed (the API booking saves it itself): no second row.
+  const other = harness(); await other.request(); other.staff()
+  other.tables.recolhas.push({ id: 'existing', tenant_id: T, ctt_pickup_id: 'X1/26', status: 'Agendado' })
+  assert.equal((await other.api.completeClientPickupRequestAction(ID, 'X1/26', 'CTT Expresso')).success, true)
+  assert.equal(other.tables.recolhas.length, 1); assert.equal(other.tables.audit_log.some(row => row.action === 'recolha_data'), false)
 })
 
 test('failed confirmation emails preserve the booked pickup and can be retried without another carrier request', async () => {
