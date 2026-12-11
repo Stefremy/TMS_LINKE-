@@ -81,6 +81,9 @@ export default function ContasCorrenteClient({
   const [expandedClient, setExpandedClient] = React.useState<string | null>(null)
   const [showHistory, setShowHistory] = React.useState<boolean>(true)
   const [archiveSearch, setArchiveSearch] = React.useState("")
+  const [archiveFrom, setArchiveFrom] = React.useState("")
+  const [archiveTo, setArchiveTo] = React.useState("")
+  const [archiveKind, setArchiveKind] = React.useState<"faturas" | "recibos">("faturas")
   const [pendingSearch, setPendingSearch] = React.useState("")
   const [pendingFilter, setPendingFilter] = React.useState<PendingFilter>("all")
   const [pendingSort, setPendingSort] = React.useState<PendingSort>("total")
@@ -226,6 +229,21 @@ export default function ContasCorrenteClient({
   const archiveDocuments = React.useMemo(() => [...statements, ...periodStatements], [statements, periodStatements])
   const archiveGroups = React.useMemo(() => groupInvoiceArchive(clients, archiveDocuments, archiveSearch), [clients, archiveDocuments, archiveSearch])
   const invoicedIds = React.useMemo(() => new Set<string>(statements.filter(s => (s.moloni_document_id || s.moloni_document_pdf) && !s.is_pro_forma).flatMap(s => s.shipment_ids || [])), [statements])
+  // With a date range the archive becomes one flat list (one line per document), easier to read than per-store boxes.
+  const archiveDateActive = Boolean(archiveFrom || archiveTo)
+  const archiveRows = React.useMemo(() => {
+    if (!archiveDateActive) return []
+    const day = (value?: string | null) => value ? new Date(value).toLocaleDateString("sv-SE", { timeZone: "Europe/Lisbon" }) : ""
+    return archiveGroups.flatMap(group => group.statements.map(stmt => ({ group, stmt, day: day(stmt.created_at) })))
+      .filter(row => row.day && (!archiveFrom || row.day >= archiveFrom) && (!archiveTo || row.day <= archiveTo))
+      .sort((a, b) => b.day.localeCompare(a.day) || a.group.name.localeCompare(b.group.name, "pt-PT"))
+  }, [archiveGroups, archiveDateActive, archiveFrom, archiveTo])
+  // Receipts are filtered by their own date (when the money came in), not the invoice's.
+  const archiveReceiptRows = React.useMemo(() => !archiveDateActive ? [] : archiveGroups
+    .flatMap(group => group.statements.flatMap(stmt => invoiceReceipts(stmt as BillingStatement).map(receipt => ({ group, stmt: stmt as BillingStatement, receipt }))))
+    .filter(({ receipt }) => (!archiveFrom || receipt.date >= archiveFrom) && (!archiveTo || receipt.date <= archiveTo))
+    .sort((a, b) => b.receipt.date.localeCompare(a.receipt.date) || a.group.name.localeCompare(b.group.name, "pt-PT")),
+  [archiveGroups, archiveDateActive, archiveFrom, archiveTo])
   const archiveDocumentCount = archiveGroups.reduce((count, group) => count + group.statements.length, 0)
   const hasArchiveDocuments = periodStatements.length > 0 || statements.some(stmt => !stmt.is_pro_forma && (stmt.moloni_document_id || stmt.moloni_document_pdf || isInvoicePaid(stmt)))
   const unpaidStatements = React.useMemo(() => statements?.filter((s) => Number(s.outstanding_value ?? s.total_value ?? 0) > 0 && s.status !== 'paid' && !s.moloni_receipt_pdf && !s.moloni_receipt_id && !s.is_pro_forma && Boolean(s.moloni_document_id)) || [], [statements])
@@ -896,9 +914,111 @@ export default function ContasCorrenteClient({
                   }}
                     placeholder="Loja, NIF ou número de fatura"
                     className="w-full max-w-md px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] text-sm text-[var(--text-primary)]" />
+                  <div className="mt-3 flex flex-wrap items-end gap-3">
+                    <label className="text-xs font-semibold text-[var(--text-secondary)]">De
+                      <input type="date" value={archiveFrom} max={archiveTo || undefined} onChange={event => setArchiveFrom(event.target.value)}
+                        className="mt-1.5 block px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] text-sm text-[var(--text-primary)]" />
+                    </label>
+                    <label className="text-xs font-semibold text-[var(--text-secondary)]">Até
+                      <input type="date" value={archiveTo} min={archiveFrom || undefined} onChange={event => setArchiveTo(event.target.value)}
+                        className="mt-1.5 block px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] text-sm text-[var(--text-primary)]" />
+                    </label>
+                    {archiveDateActive && <div role="group" aria-label="Tipo de documento" className="flex rounded-md border border-[var(--border-subtle)] overflow-hidden">
+                      {(["faturas", "recibos"] as const).map(kind => (
+                        <button key={kind} type="button" aria-pressed={archiveKind === kind} onClick={() => setArchiveKind(kind)}
+                          className={`px-3 py-2 text-xs font-semibold ${archiveKind === kind ? "bg-[var(--accent)] text-white" : "bg-[var(--surface-bg)] text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"}`}>
+                          {kind === "faturas" ? "Faturas" : "Recibos"}
+                        </button>
+                      ))}
+                    </div>}
+                    {archiveDateActive && (
+                      <button type="button" onClick={() => { setArchiveFrom(""); setArchiveTo("") }}
+                        className="px-3 py-2 rounded-md border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]">Limpar datas</button>
+                    )}
+                  </div>
                 </div>
-                {archiveGroups.length === 0 && <p className="px-6 py-6 text-sm text-[var(--text-tertiary)]">Nenhum documento encontrado.</p>}
-                {archiveGroups.map(group => (
+                {archiveDateActive && archiveKind === "recibos" && (archiveReceiptRows.length === 0 ? <p className="px-6 py-6 text-sm text-[var(--text-tertiary)]">Nenhum recibo nestas datas.</p> : (
+                  <div className="overflow-x-auto px-3 sm:px-5 py-4">
+                    <table className="w-full text-xs">
+                      <thead className="text-left text-[var(--text-secondary)] border-b border-[var(--border-strong)]">
+                        <tr>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Data</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Cliente</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">NIF</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Recibo</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Fatura</th>
+                          <th scope="col" className="py-2 font-semibold text-right">Valor c/ IVA</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {archiveReceiptRows.map(({ group, stmt, receipt }) => (
+                          <tr key={`${stmt.id}-${receipt.receipt_id}`} className="hover:bg-[var(--surface-muted)]">
+                            <td className="py-2 pr-3 tabular-nums whitespace-nowrap">{receipt.date.split("-").reverse().join("/")}</td>
+                            <td className="py-2 pr-3 font-semibold text-[var(--text-primary)]">{group.name}</td>
+                            <td className="py-2 pr-3 tabular-nums">{group.nif || "—"}</td>
+                            <td className="py-2 pr-3 font-mono">
+                              {receipt.pdf ? <a href={receipt.pdf} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">{receipt.number || `Recibo #${receipt.receipt_id}`}</a> : receipt.number || `Recibo #${receipt.receipt_id}`}
+                            </td>
+                            <td className="py-2 pr-3 font-mono">{formatFTNumber(stmt.moloni_document_number) || stmt.statement_number}</td>
+                            <td className="py-2 text-right font-mono font-bold tabular-nums">{Number(receipt.amount).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="border-t border-[var(--border-strong)] font-bold text-[var(--text-primary)]">
+                        <tr>
+                          <td colSpan={5} className="py-2 pr-3">{archiveReceiptRows.length} recibos</td>
+                          <td className="py-2 text-right font-mono tabular-nums">{archiveReceiptRows.reduce((sum, { receipt }) => sum + Number(receipt.amount), 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                ))}
+                {archiveDateActive && archiveKind === "faturas" && (archiveRows.length === 0 ? <p className="px-6 py-6 text-sm text-[var(--text-tertiary)]">Nenhum documento nestas datas.</p> : (
+                  <div className="overflow-x-auto px-3 sm:px-5 py-4">
+                    <table className="w-full text-xs">
+                      <thead className="text-left text-[var(--text-secondary)] border-b border-[var(--border-strong)]">
+                        <tr>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Data</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Cliente</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">NIF</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Documento</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold text-right">Envios</th>
+                          <th scope="col" className="py-2 pr-3 font-semibold">Estado</th>
+                          <th scope="col" className="py-2 font-semibold text-right">Total s/ IVA</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {archiveRows.map(({ group, stmt, day }) => {
+                          const period = stmt.document_type === 'period_statement'
+                          const invoice = period ? "" : formatFTNumber((stmt as BillingStatement).moloni_document_number)
+                          return (
+                            <tr key={stmt.id || stmt.statement_number} className="hover:bg-[var(--surface-muted)]">
+                              <td className="py-2 pr-3 tabular-nums whitespace-nowrap">{day.split("-").reverse().join("/")}</td>
+                              <td className="py-2 pr-3 font-semibold text-[var(--text-primary)]">{group.name}</td>
+                              <td className="py-2 pr-3 tabular-nums">{group.nif || "—"}</td>
+                              <td className="py-2 pr-3 font-mono">
+                                {period ? "Extrato de período" : (stmt.moloni_document_pdf || stmt.moloni_document_id)
+                                  ? <a href={`/api/statements/${encodeURIComponent(stmt.statement_number || stmt.id)}/moloni-pdf`} className="text-[var(--accent)] hover:underline">{invoice || stmt.statement_number}</a>
+                                  : stmt.statement_number}
+                              </td>
+                              <td className="py-2 pr-3 text-right tabular-nums">{period ? "—" : stmt.shipments_count || stmt.shipment_ids?.length || 0}</td>
+                              <td className="py-2 pr-3 whitespace-nowrap">{period ? "—" : isInvoicePaid(stmt) ? "Paga" : isPartiallyPaid(stmt) ? `Parcial · ${paidPercent(stmt)}%` : (stmt.moloni_document_pdf || stmt.moloni_document_id) ? "Por pagar" : "Por emitir"}</td>
+                              <td className="py-2 text-right font-mono font-bold tabular-nums">{period ? "—" : `${Number(stmt.total_value || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€`}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                      <tfoot className="border-t border-[var(--border-strong)] font-bold text-[var(--text-primary)]">
+                        <tr>
+                          <td colSpan={6} className="py-2 pr-3">{archiveRows.length} documentos</td>
+                          <td className="py-2 text-right font-mono tabular-nums">{archiveRows.reduce((sum, { stmt }) => sum + (stmt.document_type === 'period_statement' ? 0 : Number(stmt.total_value || 0)), 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                ))}
+                {!archiveDateActive && archiveGroups.length === 0 && <p className="px-6 py-6 text-sm text-[var(--text-tertiary)]">Nenhum documento encontrado.</p>}
+                {!archiveDateActive && archiveGroups.map(group => (
                   <div key={group.key} className={`mx-3 sm:mx-5 my-3 rounded-xl border shadow-2xs transition-colors duration-300 ${expandedArchiveStores.has(group.key) ? "border-[var(--border-strong)]" : "border-[var(--border-subtle)]"}`}>
                     <button type="button" aria-expanded={expandedArchiveStores.has(group.key)}
                       aria-controls={`invoice-store-${encodeURIComponent(group.key)}`}

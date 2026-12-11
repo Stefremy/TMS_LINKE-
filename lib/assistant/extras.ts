@@ -1,7 +1,7 @@
 import "server-only"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { lookupPostalCode } from "@/lib/services/geo/postal-code.service"
-import { addDays, holidayOn, isChristmasSeason, lisbonDay, milestoneFor, shortDay, weekday } from "./calendar"
+import { addDays, holidayOn, isChristmasSeason, lisbonDay, milestoneFor, shortDay } from "./calendar"
 import { checkAddress, type PostalLookup } from "./address-check"
 import type { LinkoSettings } from "./settings"
 import type { LinkoToolScope } from "./tools"
@@ -34,18 +34,12 @@ export function streetOnly(address: string | null | undefined, city: string | nu
   return c && a.toLowerCase().endsWith(`, ${c.toLowerCase()}`) ? a.slice(0, -(c.length + 2)).trim() : a.replace(/,\s*$/, "")
 }
 
-/** Holiday and Christmas notices for `today` (pure: tested on its own). */
-export function calendarNotices(today: string, christmasLastDay: string | null): LinkoNotice[] {
+/** Holiday notices for `today` (pure: tested on its own). */
+export function calendarNotices(today: string): LinkoNotice[] {
   const notices: LinkoNotice[] = []
   const holidayToday = holidayOn(today), tomorrow = addDays(today, 1), holidayTomorrow = holidayOn(tomorrow)
   if (holidayToday) notices.push({ id: `feriado:${today}`, text: `Hoje é feriado (${holidayToday.name}): normalmente não há recolhas nem entregas.`, ask: "Que prazos tenho esta semana?" })
   else if (holidayTomorrow) notices.push({ id: `feriado:${tomorrow}`, text: `Amanhã, ${shortDay(tomorrow)}, é feriado (${holidayTomorrow.name}): normalmente não há recolhas nem entregas. Planeie os envios para hoje.`, ask: "Que prazos tenho esta semana?" })
-  if (christmasLastDay && isChristmasSeason(today) && today <= christmasLastDay) {
-    const left = Math.round((Date.parse(christmasLastDay) - Date.parse(today)) / 86_400_000)
-    const when = left === 0 ? "hoje" : left === 1 ? "amanhã" : `${weekday(christmasLastDay)}, ${shortDay(christmasLastDay)}`
-    // A new id in the last 3 days, so the reminder shows once more near the end.
-    notices.push({ id: `natal:${christmasLastDay}:${left <= 3 ? "fim" : "inicio"}`, text: `Para chegar antes do Natal, envie até ${when}.`, ask: "Até quando posso enviar para chegar antes do Natal?" })
-  }
   return notices
 }
 
@@ -82,7 +76,7 @@ export async function loadLinkoExtras(db: SupabaseClient, scope: LinkoToolScope,
     const strong = check.problems.find(p => p.includes("não corresponde") || p.includes("não existe"))
     if (strong) { notices.push({ id: `morada:${s.tracking_number}`, text: `Envio ${s.tracking_number}: ${strong} Confirme a morada antes da recolha.`, ask: `Pode verificar a morada do envio ${s.tracking_number}?` }); break }
   }
-  if (x.avisos) notices.push(...calendarNotices(today, settings.christmasLastDay))
+  if (x.avisos) notices.push(...calendarNotices(today))
 
   return { season: x.natal && isChristmasSeason(today) ? "natal" : null, milestone, dream, notices }
 }
