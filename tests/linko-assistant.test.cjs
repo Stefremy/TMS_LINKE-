@@ -273,7 +273,10 @@ test('Linko pickup drafts read the day, never go to the past and need the weight
   assert.ok(tools.linkoPickup({ dia: '31/02', peso_kg: 3 }, today).missing.includes('dia da recolha'))
   assert.ok(tools.linkoPickup({ dia: 'amanhã' }, today).missing.some(f => /peso total/.test(f)))
   assert.ok(tools.linkoPickup({ dia: 'amanhã', volumes: 3, peso_kg: 10 }, today).missing.some(f => /mais pesado/.test(f)))
-  const ok = tools.linkoPickup({ dia: 'amanhã', volumes: 3, peso_kg: 10, peso_maior_kg: 5, transportadora: 'Correos', observacoes: 'x'.repeat(80) }, today).card
+  // 12/12 is a Saturday and 25/12 Christmas: Linko asks for a working day and names the next one.
+  assert.ok(tools.linkoPickup({ dia: 'amanhã', peso_kg: 3 }, today).missing.some(f => /sábado/.test(f) && /2026-12-14/.test(f)))
+  assert.ok(tools.linkoPickup({ dia: '25/12', peso_kg: 3 }, today).missing.some(f => /Natal é feriado/.test(f) && /2026-12-28/.test(f)))
+  const ok = tools.linkoPickup({ dia: '15/12', volumes: 3, peso_kg: 10, peso_maior_kg: 5, transportadora: 'Correos', observacoes: 'x'.repeat(80) }, today).card
   assert.equal(ok.kind, 'recolha'); assert.equal(ok.pickup.carrier, 'correos_express'); assert.equal(ok.pickup.notes.length, 50)
   assert.equal(tools.linkoPickup({ dia: 'hoje', peso_kg: 2 }, today).card.pickup.heaviestWeightKg, 2) // one volume: same weight, as the form requires
   const db = database(() => ({ data: null }))

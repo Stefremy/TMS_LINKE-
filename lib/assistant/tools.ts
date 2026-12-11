@@ -8,7 +8,7 @@ import { loadInvoiceCredits, invoiceCreditSummary } from "@/lib/billing/credit-n
 import { isPartiallyPaid } from "@/lib/billing/partial-payments"
 import { PICKUP_REQUEST_ACTION, pickupWhen } from "@/lib/pickup-request-notifications"
 import type { BillingStatement } from "@/lib/billing/types"
-import { pickupRequestToday, type ClientPickupRequest } from "@/lib/client-pickup-requests"
+import { nextPickupDay, pickupDayClosed, pickupRequestToday, type ClientPickupRequest } from "@/lib/client-pickup-requests"
 import { normalizeOrderPostal } from "@/lib/ecommerce/order-shipment-prefill"
 import { requiresShipmentDimensions } from "@/lib/services/shipments/parcel-dimensions"
 import { isDestinationPostalReady } from "@/lib/services/shipment-service-options"
@@ -271,6 +271,7 @@ export function linkoPickup(args: Record<string, unknown>, today = pickupRequest
   const valid = date && Number.isFinite(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date
   if (!valid) missing.push("dia da recolha")
   else if (date < today) missing.push("dia da recolha a partir de hoje")
+  else if (pickupDayClosed(date)) missing.push(`dia útil para a recolha (${pickupDayClosed(date)} O próximo dia útil é ${nextPickupDay(date)}.)`)
   if (!weightKg) missing.push("peso total em kg")
   if (volumes > 1 && (!heaviestWeightKg || heaviestWeightKg > weightKg)) missing.push("peso do volume mais pesado (até ao peso total)")
   if (missing.length) return { missing }

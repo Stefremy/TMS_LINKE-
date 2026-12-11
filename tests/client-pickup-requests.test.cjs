@@ -4,7 +4,10 @@ const { createLoader } = require('./helpers/load-typescript.cjs')
 const { fakeSupabase } = require('./helpers/fake-supabase.cjs')
 const T = '11111111-1111-1111-1111-111111111111', A = '22222222-2222-2222-2222-222222222222', B = '33333333-3333-3333-3333-333333333333'
 const ID = '44444444-4444-4444-4444-444444444444', OTHER = '55555555-5555-5555-5555-555555555555'
-const input = () => ({ date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0,10), period: '09:00-19:00', carrier: 'ctt_expresso',
+const { nextPickupDay, pickupDayClosed } = createLoader({ zod: require('zod') })('lib/client-pickup-requests.ts')
+// A working day: weekends and national holidays are refused.
+const pickupDate = nextPickupDay(new Date(Date.now() + 2 * 86400000).toISOString().slice(0,10))
+const input = () => ({ date: pickupDate, period: '09:00-19:00', carrier: 'ctt_expresso',
   volumes: 1, weightKg: 3, heaviestWeightKg: 3, name: 'Armazém A', address: 'Rua A 1', city: 'Porto', postal: '4000-001', contact: 'Ana', phone: '912345678', email: '', notes: 'Campainha do armazém' })
 function harness(options = {}) {
   let role = options.role || 'client', allow = true
@@ -120,7 +123,7 @@ test('double clicks and retries create one request even after JSONB changes key 
 })
 
 test('invalid, forged and suspended requests cannot be saved', async () => {
-  for (const patch of [{ status: 'completed' }, { client_id: B }, { date: '2000-01-01' }, { date: '2099-02-30' }, { weightKg: 0 }, { volumes: 1.5 }, { heaviestWeightKg: 4 }, { phone: '' }]) {
+  for (const patch of [{ status: 'completed' }, { client_id: B }, { date: '2000-01-01' }, { date: '2099-02-30' }, { date: '2099-01-03' }, { date: '2099-12-25' }, { weightKg: 0 }, { volumes: 1.5 }, { heaviestWeightKg: 4 }, { phone: '' }]) {
     const h = harness(); assert.equal((await h.request({ ...input(), ...patch })).success, false); assert.equal(h.db.writes.length, 0)
   }
   for (const options of [{ suspended: true }, { blocked: true }, { active: false }]) {
@@ -365,4 +368,15 @@ test('the date the team actually books at the carrier is stored and used in the 
   assert.equal((await manual.api.completeClientPickupRequestAction(ID, 'REF1', 'CTT Expresso', { date: 'amanhã', period: '<b>' })).success, true)
   const kept = manual.tables.audit_log.find(r => r.id === ID).details
   assert.equal(kept.scheduled_date, undefined); assert.equal(kept.scheduled_period, undefined, 'malformed schedule values are ignored')
+})
+
+test('pickups are refused on weekends and national holidays, and the form starts on the next working day', () => {
+  assert.match(pickupDayClosed('2026-12-12'), /sábado/)
+  assert.match(pickupDayClosed('2026-12-13'), /domingo/)
+  assert.match(pickupDayClosed('2026-12-25'), /Natal é feriado/)
+  assert.match(pickupDayClosed('2027-03-26'), /Sexta-feira Santa/)
+  assert.equal(pickupDayClosed('2026-12-14'), null)
+  assert.equal(nextPickupDay('2026-12-12'), '2026-12-14')
+  assert.equal(nextPickupDay('2026-12-24'), '2026-12-24')
+  assert.equal(nextPickupDay('2026-12-25'), '2026-12-28')
 })

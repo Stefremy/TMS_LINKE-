@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { addDays, holidayOn, isWeekend, weekday } from "./assistant/calendar"
 
 export { PICKUP_REQUEST_ACTION, PICKUP_REQUEST_PERMISSION, formatPickupTimestamp, pickupWhen } from "./pickup-request-notifications"
 export const PICKUP_REQUEST_PAGE_SIZE = 25
@@ -7,6 +8,18 @@ export const CORREOS_PICKUP_PERIODS = ["09:00-17:00"] as const // Correos Expres
 export const PICKUP_PERIODS = [...CTT_PICKUP_PERIODS, ...CORREOS_PICKUP_PERIODS] as const
 export function pickupRequestToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Lisbon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+}
+/** Why no pickup can happen that day (weekend or national holiday), or null on a working day. */
+export function pickupDayClosed(day: string) {
+  const holiday = holidayOn(day)
+  if (holiday) return `${holiday.name} é feriado: não há recolhas. Escolha um dia útil.`
+  return isWeekend(day) ? `Não há recolhas ao ${weekday(day)}. Escolha um dia útil.` : null
+}
+/** First working day from `day` (inclusive). */
+export function nextPickupDay(day: string) {
+  let next = day
+  while (pickupDayClosed(next)) next = addDays(next, 1)
+  return next
 }
 const text = (label: string, max = 100) => z.string().trim().min(1, `Indique ${label}.`).max(max)
 const pickupAddressSchema = z.object({
@@ -37,6 +50,8 @@ export const pickupRequestSchema = z.object({
   ...pickupAddressSchema.shape,
   notes: z.string().trim().max(50, "As observações podem ter no máximo 50 caracteres."), // CTT rejects >50 (EW0074)
 }).strict().superRefine((value, ctx) => {
+  const closed = pickupDayClosed(value.date)
+  if (closed) ctx.addIssue({ code: "custom", path: ["date"], message: closed })
   const periods: readonly string[] = value.carrier === "ctt_expresso" ? CTT_PICKUP_PERIODS : CORREOS_PICKUP_PERIODS
   if (!periods.includes(value.period)) ctx.addIssue({ code: "custom", path: ["period"], message: "Selecione um período disponível para a transportadora." })
   if (value.heaviestWeightKg > value.weightKg || (value.volumes === 1 && value.heaviestWeightKg !== value.weightKg)) ctx.addIssue({ code: "custom", path: ["heaviestWeightKg"], message: "Confirme o peso do volume mais pesado e o peso total." })

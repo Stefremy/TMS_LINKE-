@@ -4,7 +4,7 @@ import * as React from "react"
 import { CalendarDays, CheckCircle2, Clock, Loader2, RefreshCw, Truck, XCircle } from "lucide-react"
 import { useClientScope } from "./ClientScope"
 import { requestClientPickupAction, listClientPickupRequestsAction } from "@/app/actions/client-pickup-requests"
-import { CTT_PICKUP_PERIODS, CORREOS_PICKUP_PERIODS, PICKUP_REQUEST_PAGE_SIZE, formatPickupTimestamp, pickupWhen, pickupRequestToday, readPickupAddress, type PickupLocation, type PickupRequestPage } from "@/lib/client-pickup-requests"
+import { CTT_PICKUP_PERIODS, CORREOS_PICKUP_PERIODS, PICKUP_REQUEST_PAGE_SIZE, formatPickupTimestamp, nextPickupDay, pickupDayClosed, pickupWhen, pickupRequestToday, readPickupAddress, type PickupLocation, type PickupRequestPage } from "@/lib/client-pickup-requests"
 import { inputClass, primaryButton, secondaryButton } from "@/components/shipments/form/fields"
 import { ClientPickupLocationAgenda, PickupAddressFields } from "./ClientPickupLocationAgenda"
 
@@ -32,6 +32,7 @@ export function ClientRequestPickup({ initialPage = emptyPage, initialError = ""
   const lock = React.useRef(false)
   const requestId = React.useRef<string | null>(null)
   const today = pickupRequestToday()
+  const [dateHint, setDateHint] = React.useState<string | null>(null)
   const suspended = isSuspended || client.portal_access_status === "suspended" || client.portal_access_status === "blocked" || client.is_active === false
   const sortedLocations = React.useMemo(() => [...locations].sort((a, b) => a.label.localeCompare(b.label, "pt-PT")), [locations])
   const primaryAddress = {
@@ -86,7 +87,7 @@ export function ClientRequestPickup({ initialPage = emptyPage, initialError = ""
     {sent ? <section role="status" className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-5"><h2 className="flex items-center gap-2 font-semibold text-emerald-900"><CheckCircle2 size={18} />Pedido enviado à equipa Linke · {sent}</h2><p className="text-sm text-emerald-900">Estado: Pendente. A equipa irá tratar do agendamento com a transportadora.</p><button type="button" className={secondaryButton} onClick={() => { setLocationOverride(null); setSent("") }}>Novo pedido</button></section> : <form onSubmit={submit} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-4 sm:p-5">
       <h2 className="mb-4 text-sm font-semibold text-[var(--text-primary)]">Solicitar recolha</h2>
       <fieldset disabled={busy || suspended} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-3"><label className="block space-y-1 text-xs font-medium text-[var(--text-secondary)]">Data pretendida<input type="date" name="date" min={today} defaultValue={today} required className={inputClass} /></label>
+        <div className="grid gap-4 sm:grid-cols-3"><label className="block space-y-1 text-xs font-medium text-[var(--text-secondary)]">Data pretendida<input type="date" name="date" min={today} defaultValue={nextPickupDay(today)} required onChange={event => setDateHint(event.target.value ? pickupDayClosed(event.target.value) : null)} aria-describedby={dateHint ? "pickup-date-hint" : undefined} className={inputClass} />{dateHint && <span id="pickup-date-hint" role="alert" className="block text-xs text-red-700">{dateHint}</span>}</label>
           <label className="block space-y-1 text-xs font-medium text-[var(--text-secondary)]">Período pretendido<select name="period" value={period} onChange={event => setPeriod(event.target.value)} className={inputClass}>{(carrier === "ctt_expresso" ? CTT_PICKUP_PERIODS : CORREOS_PICKUP_PERIODS).map(option => <option key={option} value={option}>{option}</option>)}</select></label>
           <label className="block space-y-1 text-xs font-medium text-[var(--text-secondary)]">Transportadora<select name="carrier" value={carrier} onChange={event => { setCarrier(event.target.value); setPeriod(event.target.value === "ctt_expresso" ? "09:00-19:00" : "09:00-17:00") }} className={inputClass}><option value="ctt_expresso">CTT Expresso</option><option value="correos_express">Correos Express</option></select></label>
         </div>
