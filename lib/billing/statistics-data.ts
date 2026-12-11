@@ -3,11 +3,17 @@ import "server-only"
 import { requireEmployee } from "@/lib/auth/context"
 import { createAdminClient } from "@/lib/supabase/server"
 import { getClientesAction } from "@/app/actions/clientes"
-import { normalizeBillingStatistics, type BillingLog, type BillingStatsCycle } from "./statistics"
+import { normalizeBillingStatistics, type BillingLog, type BillingStatsClient, type BillingStatsCycle } from "./statistics"
 
 export async function loadBillingStatistics(preloadedClients?: Cliente[]) {
   const ctx = await requireEmployee()
   if (!ctx.tenant_id) throw new Error("Conta sem empresa associada.")
+  return loadBillingStatisticsForTenant(ctx.tenant_id, () => preloadedClients ? Promise.resolve(preloadedClients) : getClientesAction())
+}
+
+/** No session: for crons (Linko Ops daily summary). The caller must pass a tenant it trusts. */
+export async function loadBillingStatisticsForTenant(tenant: string, loadClients: () => Promise<BillingStatsClient[]>) {
+  const ctx = { tenant_id: tenant }
   const db = createAdminClient()
   const readLogs = async () => {
     const logs: BillingLog[] = []
@@ -32,7 +38,7 @@ export async function loadBillingStatistics(preloadedClients?: Cliente[]) {
   }
   const [logs, clients, cycleData] = await Promise.all([
     readLogs(),
-    preloadedClients ? Promise.resolve(preloadedClients) : getClientesAction(),
+    loadClients(),
     readCycles()
   ])
   return { ...normalizeBillingStatistics(logs, clients, cycleData.cycles), cyclesUnavailable: cycleData.unavailable }

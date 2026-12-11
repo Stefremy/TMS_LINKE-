@@ -35,6 +35,10 @@
     {
       "path": "/api/cron/linko-retention",
       "schedule": "45 4 * * *"
+    },
+    {
+      "path": "/api/cron/linko-ops-summary",
+      "schedule": "0 8,9 * * 1-5"
     }
   ]
 }

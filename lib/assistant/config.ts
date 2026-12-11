@@ -19,3 +19,11 @@ export function linkoDailyLimit(env: NodeJS.ProcessEnv = process.env): number {
 export function linkoApiKey(env: NodeJS.ProcessEnv = process.env): string | null {
   return env.ANTHROPIC_API_KEY?.trim() || null
 }
+
+/** Linko Ops answers lists (invoices, shipments): a little more room than the client Linko. */
+export const LINKO_OPS_MAX_OUTPUT_TOKENS = 1200
+
+/** Linko Ops key: ANTHROPIC_API_KEY_OPS, else the client Linko key. Never logged. */
+export function linkoOpsApiKey(env: NodeJS.ProcessEnv = process.env): string | null {
+  return env.ANTHROPIC_API_KEY_OPS?.trim() || env.ANTHROPIC_API_KEY?.trim() || null
+}

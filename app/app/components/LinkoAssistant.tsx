@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MessageCircle, Send, ThumbsDown, ThumbsUp, Users, X } from 'lucide-react'
 import { UnreadBadge } from '@/components/client-chat/NewMessagePopup'
@@ -11,7 +12,7 @@ import { LinkoQuoteCard } from './LinkoQuoteCard'
 import { LinkoCancelCard } from './LinkoCancelCard'
 import type { LinkoCard } from '@/lib/assistant/tools'
 
-type Mood = 'awake' | 'falling' | 'asleep' | 'waking' | 'party'
+export type Mood = 'awake' | 'falling' | 'asleep' | 'waking' | 'party'
 type Msg = { role: 'user' | 'assistant'; text: string; id?: string; rating?: 1 | -1 | 0; pending?: boolean; card?: LinkoCard; done?: LinkoCardDone }
 /** The server sends a draft-shipment / price card after this character (see /api/assistente). */
 const CARD_SEPARATOR = '\u001e'
@@ -19,7 +20,7 @@ type Saved = { conversationId: string; messages: Msg[]; savedAt?: number }
 /** Coming back within this time continues the last conversation; after it, Linko starts fresh. */
 const RESUME_MS = 24 * 60 * 60 * 1000
 
-const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
+export const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
   awake: { name: 'acordado', loop: true },
   falling: { name: 'adormecer', loop: false },
   asleep: { name: 'dormir', loop: true },
@@ -30,7 +31,7 @@ const CLIPS: Record<Mood, { name: string; loop: boolean }> = {
  *  (scripts/linko-mov.sh, run on a Mac): Safari then shows Linko without the hat or confetti, never a black box. */
 const MOV = new Set(['acordado', 'adormecer', 'dormir', 'acordar', 'festa', 'natal-acordado', 'natal-adormecer', 'natal-dormir', 'natal-acordar', 'natal-festa'])
 const MOV_FALLBACK: Record<string, string> = { festa: 'acordado' }
-function clipSources(name: string, natal: boolean) {
+export function clipSources(name: string, natal: boolean) {
   const full = natal ? `natal-${name}` : name
   return { mov: [full, name, MOV_FALLBACK[name]].find(n => n && MOV.has(n)), webm: full }
 }
@@ -46,9 +47,9 @@ export function milestoneText(n: number, name: string) {
   const who = name ? `, ${name}` : ''
   return n === 1 ? `Parabéns pelo primeiro envio com a Linke${who}! 🎉` : `Parabéns${who}! É o seu ${n.toLocaleString('pt-PT')}.º envio com a Linke. 🎉`
 }
-const MOODS = Object.keys(CLIPS) as Mood[]
+export const MOODS = Object.keys(CLIPS) as Mood[]
 /** While asleep he shows zZz; now and then one dream appears (never the same twice in a row). */
-const DREAMS = ['osso', 'gato', 'peixe', 'frango', 'encomenda', 'camiao']
+export const DREAMS = ['osso', 'gato', 'peixe', 'frango', 'encomenda', 'camiao']
 /** Christmas season (2 Dec – 6 Jan): presents and a tree join the dreams. 'envio' is the client's own last shipment (named in a balloon). */
 const CHRISTMAS_DREAMS = ['presente', 'arvore']
 const DREAM_EVERY_MS: [number, number] = [7_000, 16_000]
@@ -495,7 +496,7 @@ export function LinkoAssistant() {
   </>)
 }
 
-function Bubble({ role, children }: { role: 'user' | 'assistant'; children: ReactNode }) {
+export function Bubble({ role, children }: { role: 'user' | 'assistant'; children: ReactNode }) {
   return (
     <div className={`max-w-[88%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm leading-relaxed ${role === 'user'
       ? 'ml-auto bg-[var(--accent)] text-white' : 'bg-[var(--surface-muted)] text-[var(--text-primary)]'}`}>
@@ -504,14 +505,20 @@ function Bubble({ role, children }: { role: 'user' | 'assistant'; children: Reac
   )
 }
 
-function Typing() {
+export function Typing() {
   return <span className="inline-flex gap-1 py-1" aria-label="O Linko está a escrever">{[0, 1, 2].map(i => <span key={i} className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--text-tertiary)]" style={{ animationDelay: `${i * 150}ms` }} />)}</span>
 }
 
-/** Renders the small Markdown subset Linko uses (**bold**, lists, paragraphs) without injecting HTML. */
-function RichText({ text }: { text: string }) {
-  const bold = (line: string) => line.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>)
+/** Renders the small Markdown subset Linko uses (**bold**, lists, paragraphs) without injecting HTML.
+ *  `linkPrefix` (Linko Ops: "/ops/"): [text](path) becomes a link only for same-site paths under it; anything else stays text. */
+export function RichText({ text, linkPrefix }: { text: string; linkPrefix?: string }) {
+  const bold = (line: string) => line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\))/g).map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={i}>{part.slice(2, -2)}</strong>
+    const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part)
+    if (link) return linkPrefix && link[2].startsWith(linkPrefix) && !link[2].includes('//')
+      ? <Link key={i} href={link[2]} className="font-semibold text-[var(--accent)] underline underline-offset-2">{link[1]}</Link> : <Fragment key={i}>{link[1]}</Fragment>
+    return <Fragment key={i}>{part}</Fragment>
+  })
   const blocks: ReactNode[] = []
   let list: { ordered: boolean; items: string[] } | null = null
   const flush = () => {

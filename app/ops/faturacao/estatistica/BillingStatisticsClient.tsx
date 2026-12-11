@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { BarChart3, Download, FileText, CheckCircle2, Clock, AlertCircle, ArrowRight, ExternalLink, ChevronLeft, ChevronRight } from "lucide-react"
@@ -20,6 +20,13 @@ export function BillingStatisticsClient({ data }: { data: BillingStatisticsData 
   const [refreshing, startRefresh] = useTransition()
   const [filters, setFilters] = useState<BillingStatisticsFilters>({ start: `${data.today.slice(0, 4)}-01-01`, end: data.today, client: "", state: "all" })
   const [page, setPage] = useState(1)
+  // ?cliente=<clientKey>&estado=overdue (links from Linko Ops): open on that client's invoices, any issue date.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search), client = q.get("cliente") || "", state = q.get("estado")
+    if (!client && !state) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the link once after mount
+    setFilters(f => ({ ...f, start: "", client: client.slice(0, 120), state: state === "overdue" || state === "open" || state === "paid" ? state : f.state }))
+  }, [])
   const [showAllClients, setShowAllClients] = useState(false)
   const setFilter = <K extends keyof BillingStatisticsFilters>(key: K, value: BillingStatisticsFilters[K]) => {
     setFilters(previous => ({ ...previous, [key]: value })); setPage(1)

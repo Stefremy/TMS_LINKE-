@@ -37,7 +37,7 @@ import { CorreosCutoffNotice } from "./CorreosCutoffNotice"
 import { PickupStatus } from "./PickupStatus"
 import { useRouter } from "next/navigation"
 import type { ClientPickupRequest, PickupRequestPage } from "@/lib/client-pickup-requests"
-import { scheduleClientPickupRequestAction } from "@/app/actions/client-pickup-requests"
+import { getClientPickupRequestAction, scheduleClientPickupRequestAction } from "@/app/actions/client-pickup-requests"
 import { ClientPickupRequestsPanel } from "./ClientPickupRequestsPanel"
 import { PICKUP_REQUESTS_CHANGED_EVENT } from "@/lib/pickup-request-notifications"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -225,6 +225,21 @@ export function RecolhasClient({ recolhas: initialRecolhas, recolhasTotal, clien
     setObservations(pickup.notes); setDimLength(""); setDimWidth(""); setDimHeight("")
     setDestination("PT"); setGuideStatus("Disponível no local"); setResult(null); setView("form")
   }
+
+  // ?pedido=<id> (Linko Ops card): open that pending request in the form, once, then clean the URL.
+  const openedFromLink = React.useRef(false)
+  React.useEffect(() => {
+    if (openedFromLink.current) return
+    const id = new URLSearchParams(window.location.search).get("pedido")
+    if (!id) return
+    openedFromLink.current = true
+    window.history.replaceState(null, "", window.location.pathname)
+    void getClientPickupRequestAction(id).then(res => {
+      if (!res.success) { setResult({ success: false, error: res.error }); return }
+      if (res.request.status !== "pending") { setResult({ success: false, error: `O pedido ${res.request.reference} já não está pendente.` }); return }
+      prepareClientRequest(res.request)
+    })
+  })
 
   const handleCopy = (text: string) => {
     if (!text) return

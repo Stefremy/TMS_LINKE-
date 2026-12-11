@@ -26,7 +26,7 @@
     "test:shipment-form": "node --test tests/shipment-form-schema.test.cjs tests/shipment-form-quote.test.cjs tests/shipment-form-security.test.cjs tests/shipment-form-render.test.cjs tests/shipment-quotations.test.cjs",
     "test:database-efficiency": "node --test tests/database-query-efficiency.test.cjs",
     "test:calendar": "node --test tests/calendar-dates.test.cjs tests/calendar-reminders.test.cjs tests/calendar-events.test.cjs tests/calendar-actions.test.cjs tests/calendar-cache.test.cjs tests/calendar-groups-sql.test.cjs tests/dashboard-calendar.test.cjs",
-    "test:assistant": "node --test tests/linko-assistant.test.cjs tests/linko-shipment-alignment.test.cjs tests/linko-extras.test.cjs tests/linko-store-insights.test.cjs",
+    "test:assistant": "node --test tests/linko-assistant.test.cjs tests/linko-shipment-alignment.test.cjs tests/linko-extras.test.cjs tests/linko-store-insights.test.cjs tests/linko-ops.test.cjs",
     "test": "node --test tests/*.test.cjs",
     "check:release-security": "node scripts/check-release-security.cjs"
   },
