@@ -16,7 +16,7 @@ import { convertZplToPdfAction } from "@/app/actions/ctt"
 import { ClientShipmentDetailModal } from "@/app/app/components/ClientShipmentDetailModal"
 import { ShipmentLateralDrawer } from "@/app/ops/envios/components/ShipmentLateralDrawer"
 import { ShipmentPriceHover } from "@/components/shipments/ShipmentPriceHover"
-import { printCttLabel, downloadCttLabel } from "@/lib/label-utils"
+import { printCttLabel, downloadCttLabel, downloadCertificateOnMobile } from "@/lib/label-utils"
 import { fetchOfficialShipmentLabel } from "@/lib/official-shipment-label"
 import { getShipmentCarrierLogo } from "@/lib/carrier-logos"
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
@@ -193,6 +193,7 @@ export function ClientShipmentsHistory() {
           base64: res.manifestPdfBase64,
           documents: res.documents
         })
+        if (res.manifestPdfBase64) downloadCertificateOnMobile(res.manifestPdfBase64)
         const closedIds = new Set(res.shipmentIds || manifestIds)
         setShipments(previous => previous.map(shipment => closedIds.has(shipment.id) ? { ...shipment, ctt_closed_at: new Date().toISOString() } : shipment))
         certificateSelection.clear()
@@ -217,6 +218,7 @@ export function ClientShipmentsHistory() {
       if (certificateScope.current !== requestedScope) return
       if (res.success && res.manifestPdfBase64) {
         setManifestData({ fileName: "Certificado_Aceitacao_CTT.pdf", base64: res.manifestPdfBase64, documents: res.documents })
+        downloadCertificateOnMobile(res.manifestPdfBase64)
       } else toast.error(res.error || "O certificado original não está guardado. Contacte a equipa Ops.")
     } catch {
       if (certificateScope.current === requestedScope) toast.error("Não foi possível carregar o certificado guardado.")

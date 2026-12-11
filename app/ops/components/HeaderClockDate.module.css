@@ -8,7 +8,7 @@
   min-width: 0;
   width: var(--dashboard-widget-width, 220px);
   height: var(--dashboard-widget-height, 82px);
-  padding: 10px var(--dashboard-widget-padding, 14px);
+  padding: var(--dashboard-widget-pad-y, 10px) var(--dashboard-widget-padding, 14px);
   border: 1px solid var(--border-default, var(--border-subtle));
   border-radius: 15px;
   text-align: left;

@@ -28,7 +28,7 @@
   min-width: var(--dashboard-widget-width, 218px);
   width: var(--dashboard-widget-width, 218px);
   height: var(--dashboard-widget-height, 90px);
-  padding: 10px 22px 10px var(--dashboard-weather-scene, 100px);
+  padding: var(--dashboard-widget-pad-y, 10px) 22px var(--dashboard-widget-pad-y, 10px) var(--dashboard-weather-scene, 100px);
   border: 1px solid rgb(29 88 147 / 32%);
   border-radius: 15px;
   text-align: left;

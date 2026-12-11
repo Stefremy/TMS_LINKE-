@@ -73,7 +73,8 @@ function isWeatherLocation(value: unknown): value is WeatherLocation {
 }
 
 /** defaultCity: localidade inicial (ex.: sede do cliente) quando o browser ainda não guardou nenhuma escolha. */
-export function LocalWeather({ defaultCity, storageKey = LOCATION_STORAGE_KEY }: { defaultCity?: string; storageKey?: string } = {}) {
+/** compact: só ícone + temperatura (barra de topo do telemóvel). */
+export function LocalWeather({ defaultCity, storageKey = LOCATION_STORAGE_KEY, compact = false }: { defaultCity?: string; storageKey?: string; compact?: boolean } = {}) {
   const [location, setLocation] = useState<WeatherLocation>(DEFAULT_LOCATION)
   const [resolving, setResolving] = useState(Boolean(defaultCity))
   const [weather, setWeather] = useState<LocalWeatherData | null>(null)
@@ -186,9 +187,10 @@ export function LocalWeather({ defaultCity, storageKey = LOCATION_STORAGE_KEY }:
         aria-expanded={isOpen}
         aria-label={weather ? `${weather.location}: ${Math.round(weather.temperature)} graus, ${condition?.label}. Ver previsão e mudar localidade.` : "Ver previsão e mudar localidade"}
         onClick={() => setIsOpen((open) => !open)}
-        className={styles.weatherButton}
+        className={compact ? "min-h-11 flex items-center gap-1 rounded-lg px-2 text-xs font-semibold tabular-nums text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer" : styles.weatherButton}
         {...sky}
       >
+        {compact ? <><WeatherIcon className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={2} aria-hidden="true" />{weather ? `${Math.round(weather.temperature)}°` : "--°"}</> : <>
         <WeatherScene kind={condition?.kind || "unknown"} night={condition?.night || false} />
         <span className={styles.reading}>
           <span className={styles.temperature}>
@@ -198,10 +200,11 @@ export function LocalWeather({ defaultCity, storageKey = LOCATION_STORAGE_KEY }:
           <span className={styles.condition} data-widget-extra>{condition?.label || "A obter tempo…"}</span>
         </span>
         <ChevronDown className={`${styles.chevron} ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+        </>}
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full z-50 mt-2 w-[min(360px,calc(100vw-2rem))] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-4 shadow-lg">
+        <div className={`absolute ${compact ? "right-0" : "left-0"} top-full z-50 mt-2 w-[min(360px,calc(100vw-2rem))] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-4 shadow-lg`}>
           <div className={styles.forecastHeader} {...sky}>
             <WeatherScene kind={condition?.kind || "unknown"} night={condition?.night || false} />
             <div className="relative flex items-center gap-2.5">

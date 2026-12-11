@@ -19,6 +19,16 @@
 
 /* Mobile: menos texto secundário para caber em meia largura */
 @media (max-width: 767px) {
+  .row {
+    --dashboard-widget-height: 46px;
+    --dashboard-widget-pad-y: 4px;
+    --dashboard-widget-padding: 8px;
+    --dashboard-widget-gap: 7px;
+    --dashboard-widget-icon: 24px;
+    --dashboard-widget-number: 15px;
+    --dashboard-weather-scene: 46px;
+    gap: 6px;
+  }
   .row :global([data-widget-extra]) { display: none; }
 }
 

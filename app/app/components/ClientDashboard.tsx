@@ -37,7 +37,7 @@ import {
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { syncCttTrackingAction, convertZplToPdfAction } from "@/app/actions/ctt"
-import { printCttLabel, downloadCttLabel } from "@/lib/label-utils"
+import { printCttLabel, downloadCttLabel, downloadCertificateOnMobile } from "@/lib/label-utils"
 import { fetchOfficialShipmentLabel } from "@/lib/official-shipment-label"
 import { 
   getClientPortalStatsAction, 
@@ -296,6 +296,7 @@ export function ClientDashboard() {
           base64: res.manifestPdfBase64,
           documents: res.documents
         })
+        if (res.manifestPdfBase64) downloadCertificateOnMobile(res.manifestPdfBase64)
         const closedIds = new Set(res.shipmentIds || manifestIds)
         setShipments(previous => previous.map(shipment => closedIds.has(shipment.id) ? { ...shipment, ctt_closed_at: new Date().toISOString() } : shipment))
         certificateSelection.clear()
@@ -320,6 +321,7 @@ export function ClientDashboard() {
       if (certificateScope.current !== requestedScope) return
       if (res.success && res.manifestPdfBase64) {
         setManifestData({ fileName: "Certificado_Aceitacao_CTT.pdf", base64: res.manifestPdfBase64, documents: res.documents })
+        downloadCertificateOnMobile(res.manifestPdfBase64)
       } else toast.error(res.error || "O certificado original não está guardado. Contacte a equipa Ops.")
     } catch {
       if (certificateScope.current === requestedScope) toast.error("Não foi possível carregar o certificado guardado.")
@@ -448,9 +450,12 @@ export function ClientDashboard() {
 
         <div className="flex flex-col md:flex-row md:items-center gap-3 shrink-0">
           {/* Tempo da sede + data/hora. O calendário de Ops não entra aqui: tem eventos internos da equipa. */}
+          {/* No telemóvel a temperatura está na barra de topo e o relógio não aparece. */}
+          <div className="tms-desktop-only">
           <div className={`${headerWidgetStyles.row} ${headerWidgetStyles.pair} w-full md:w-[440px]`}>
             <LocalWeather defaultCity={currentClient?.city || undefined} storageKey="tms_portal_weather_location" />
             <HeaderClockDate />
+          </div>
           </div>
 
         <div className="flex flex-row md:flex-col items-stretch gap-2 [&>*]:justify-center">
@@ -590,81 +595,81 @@ export function ClientDashboard() {
 
       {/* Indicadores Principais (Estilo Visão Geral TMS Linke) */}
       <section aria-label="Indicadores principais" className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] shadow-2xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-px bg-[var(--border-subtle)]">
           
           {/* KPI 1: Envios do Mês */}
-          <div className="min-w-0 border-t-4 p-4 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#008A4B" }}>
-            <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)]">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#008A4B] shadow-2xs">
-                <Package aria-hidden="true" className="w-4 h-4" strokeWidth={2} />
+          <div className="min-w-0 border-t-4 bg-[var(--surface-bg)] p-3 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#008A4B" }}>
+            <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+              <span className="flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#008A4B] shadow-2xs">
+                <Package aria-hidden="true" className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2} />
               </span>
-              <span className="text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
+              <span className="truncate text-[10px] sm:text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wide sm:tracking-wider">
                 {stats.currentPeriodName ? `Envios de ${stats.currentPeriodName.split(" ")[0]}` : "Volume de Envios"}
               </span>
             </div>
-            <div className="mt-3.5">
-              <div className="text-2xl sm:text-[28px] leading-none font-bold tracking-tight text-[var(--text-primary)] font-mono tabular-nums">
+            <div className="mt-2 sm:mt-3.5">
+              <div className="text-xl sm:text-[28px] leading-none font-bold tracking-tight text-[var(--text-primary)] font-mono tabular-nums">
                 <AnimatedNumber value={stats.monthCount !== undefined ? stats.monthCount : stats.totalCount} />
               </div>
-              <p className="mt-2 text-xs text-[var(--text-tertiary)] truncate">
+              <p className="mt-1 sm:mt-2 text-[11px] sm:text-xs text-[var(--text-tertiary)] truncate">
                 {stats.monthDeliveredCount !== undefined ? `${stats.monthDeliveredCount} entregues este mês` : `${stats.deliveredCount} entregues no destino`}
               </p>
             </div>
           </div>
 
           {/* KPI 2: Faturação / Consumo do Período */}
-          <div className="min-w-0 border-t-4 p-4 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#155EEF" }}>
-            <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)]">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#155EEF] shadow-2xs">
-                <Receipt aria-hidden="true" className="w-4 h-4" strokeWidth={2} />
+          <div className="min-w-0 border-t-4 bg-[var(--surface-bg)] p-3 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#155EEF" }}>
+            <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+              <span className="flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#155EEF] shadow-2xs">
+                <Receipt aria-hidden="true" className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2} />
               </span>
-              <span className="text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
+              <span className="truncate text-[10px] sm:text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wide sm:tracking-wider">
                 {currentClient?.billing_type === 'pay_as_you_go' ? 'Consumo do Mês' : 'Faturação do Mês'}
               </span>
             </div>
-            <div className="mt-3.5">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl sm:text-[28px] leading-none font-bold tracking-tight text-[var(--text-primary)] font-mono tabular-nums">
+            <div className="mt-2 sm:mt-3.5">
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:gap-2">
+                <span className="text-xl sm:text-[28px] leading-none font-bold tracking-tight text-[var(--text-primary)] font-mono tabular-nums">
                   <AnimatedNumber value={stats.monthRevenue !== undefined ? stats.monthRevenue : stats.totalRevenue} decimals={2} suffix="€" />
                 </span>
                 <span className="text-xs text-[var(--text-tertiary)] font-medium">+ IVA</span>
               </div>
-              <p className="mt-2 text-xs text-[var(--text-tertiary)] truncate capitalize">
+              <p className="mt-1 sm:mt-2 text-[11px] sm:text-xs text-[var(--text-tertiary)] truncate capitalize">
                 {stats.currentPeriodName ? stats.currentPeriodName : `Condições: ${paymentTerms}`}
               </p>
             </div>
           </div>
 
           {/* KPI 3: Em Distribuição / Trânsito */}
-          <div className="min-w-0 border-t-4 p-4 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#FA8072" }}>
+          <div className="min-w-0 border-t-4 bg-[var(--surface-bg)] p-3 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#FA8072" }}>
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)]">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#FA8072] shadow-2xs">
-                  <Truck aria-hidden="true" className="w-4 h-4" strokeWidth={2} />
+              <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+                <span className="flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#FA8072] shadow-2xs">
+                  <Truck aria-hidden="true" className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2} />
                 </span>
-                <span className="text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
+                <span className="truncate text-[10px] sm:text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wide sm:tracking-wider">
                   Em Distribuição
                 </span>
               </div>
             </div>
-            <div className="mt-3.5">
-              <div className="text-2xl sm:text-[28px] leading-none font-bold tracking-tight text-[var(--text-primary)] font-mono tabular-nums">
+            <div className="mt-2 sm:mt-3.5">
+              <div className="text-xl sm:text-[28px] leading-none font-bold tracking-tight text-[var(--text-primary)] font-mono tabular-nums">
                 <AnimatedNumber value={shipments.filter(s => s.status === "em_transito" || s.status === "em_distribuicao").length} />
               </div>
-              <p className="mt-2 text-xs text-[var(--text-tertiary)] truncate">
+              <p className="mt-1 sm:mt-2 text-[11px] sm:text-xs text-[var(--text-tertiary)] truncate">
                 {shipments.filter(s => s.status === "pendente").length} pendentes de recolha • {stats.deliveryRate}% taxa sucesso
               </p>
             </div>
           </div>
 
           {/* KPI 4: Saldo (pré-pagamento) / Por liquidar (conta corrente). O limite de faturação é interno e nunca é mostrado. */}
-          <div className="min-w-0 border-t-4 p-4 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#007F8B" }}>
+          <div className="min-w-0 border-t-4 bg-[var(--surface-bg)] p-3 sm:p-5 flex flex-col justify-between" style={{ borderTopColor: "#007F8B" }}>
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)]">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#007F8B] shadow-2xs">
-                  <ShieldCheck aria-hidden="true" className="w-4 h-4" strokeWidth={2} />
+              <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+                <span className="flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md text-white bg-[#007F8B] shadow-2xs">
+                  <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2} />
                 </span>
-                <span className="text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
+                <span className="truncate text-[10px] sm:text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wide sm:tracking-wider">
                   {currentClient?.billing_type === 'pay_as_you_go' ? 'Saldo Disponível' : 'Por Liquidar'}
                 </span>
               </div>
@@ -679,15 +684,15 @@ export function ClientDashboard() {
                 </button>
               )}
             </div>
-            <div className="mt-3.5">
-              <div className="flex items-baseline gap-2">
-                <span className={`text-2xl sm:text-[28px] leading-none font-bold tracking-tight font-mono tabular-nums ${
+            <div className="mt-2 sm:mt-3.5">
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:gap-2">
+                <span className={`text-xl sm:text-[28px] leading-none font-bold tracking-tight font-mono tabular-nums ${
                   currentClient?.billing_type === 'pay_as_you_go' && availableCredit < 0 ? "text-[var(--status-warning)]" : "text-[var(--text-primary)]"
                 }`}>
                   <AnimatedNumber value={currentClient?.billing_type === 'pay_as_you_go' ? availableCredit : stats.totalRevenue} decimals={2} suffix="€" />
                 </span>
                 {currentClient?.billing_type !== 'pay_as_you_go' && (
-                  <span className="text-sm font-medium text-[var(--text-tertiary)]">+ IVA</span>
+                  <span className="text-xs sm:text-sm font-medium text-[var(--text-tertiary)]">+ IVA</span>
                 )}
                 {currentClient?.billing_type === 'pay_as_you_go' && availableCredit < 0 && (
                   <span className="text-xs text-[var(--status-warning)] bg-[var(--status-warning-soft)] border border-[var(--status-warning)]/25 px-1.5 py-0.5 rounded font-medium">
@@ -695,7 +700,7 @@ export function ClientDashboard() {
                   </span>
                 )}
               </div>
-              <p className="mt-2 text-xs text-[var(--text-tertiary)] truncate">
+              <p className="mt-1 sm:mt-2 text-[11px] sm:text-xs text-[var(--text-tertiary)] truncate">
                 {currentClient?.billing_type === 'pay_as_you_go'
                   ? (availableCredit <= PAY_AS_YOU_GO_OVERDRAFT_LIMIT ? "Sem saldo: carregue para criar envios" : "Os envios são descontados deste saldo")
                   : "Envios por faturar e faturas por pagar"}
@@ -706,22 +711,22 @@ export function ClientDashboard() {
 
         {/* Barra Secundária de Indicadores (Estilo Visão Geral) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-[var(--border-subtle)] bg-[var(--surface-muted)]/60 divide-x divide-[var(--border-subtle)]">
-          <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <div className="hidden sm:flex items-center justify-between gap-3 px-3 py-2 sm:px-5 sm:py-3">
             <span className="text-xs text-[var(--text-secondary)]">Taxa de Sucesso</span>
             <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums font-mono">{stats.deliveryRate}%</span>
           </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-            <span className="text-xs text-[var(--text-secondary)]">Serviços Ativos</span>
-            <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums">{activeServices.length} autorizados</span>
+          <div className="flex items-center justify-between gap-3 px-3 py-2 sm:px-5 sm:py-3">
+            <span className="text-xs text-[var(--text-secondary)]">Serviços<span className="hidden sm:inline"> Ativos</span></span>
+            <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums">{activeServices.length}<span className="hidden sm:inline"> autorizados</span></span>
           </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <div className="hidden sm:flex items-center justify-between gap-3 px-3 py-2 sm:px-5 sm:py-3">
             <span className="text-xs text-[var(--text-secondary)]">Operadores</span>
             <span className="text-sm font-semibold text-[var(--text-primary)]">CTT Expresso</span>
           </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-            <span className="text-xs text-[var(--text-secondary)]">Estado da Conta</span>
+          <div className="flex items-center justify-between gap-3 px-3 py-2 sm:px-5 sm:py-3">
+            <span className="text-xs text-[var(--text-secondary)]"><span className="hidden sm:inline">Estado da </span>Conta</span>
             <span className={`text-xs font-bold px-2 py-0.5 rounded ${isWalletBlocked ? 'bg-[var(--status-critical-soft)] text-[var(--status-critical)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>
-              {isWalletBlocked ? 'Bloqueada (sem saldo)' : 'Ativa / Regular'}
+              {isWalletBlocked ? "Bloqueada" : "Ativa"}<span className="hidden sm:inline">{isWalletBlocked ? " (sem saldo)" : " / Regular"}</span>
             </span>
           </div>
         </div>

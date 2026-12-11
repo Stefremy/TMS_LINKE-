@@ -22,6 +22,7 @@ import { useClientScope } from "./ClientScope"
 import { ClientAccountDetailsModal } from "./ClientAccountDetailsModal"
 import { ClientProfileSidebar } from "./ClientImpersonationBanner"
 import { ClientMessageBell } from "./ClientMessages"
+import { LocalWeather } from "@/app/ops/components/LocalWeather"
 import { ClientSidebarNav } from "./ClientSidebarNav"
 import { ClientSupportCard } from "./ClientSupportRequest"
 import sidebarStyles from "@/app/ops/components/SidebarPattern.module.css"
@@ -76,6 +77,7 @@ export function ClientMobileNav() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+        <LocalWeather compact defaultCity={client.city || undefined} storageKey="tms_portal_weather_location" />
         <ClientMessageBell />
         <Link
           href={`${basePath}/criar-guia`}

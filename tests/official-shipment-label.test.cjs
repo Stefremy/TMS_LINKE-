@@ -80,6 +80,7 @@ function menuHarness(t, dashboard, label, account = {}) {
     '@/lib/label-utils': {
       downloadCttLabel: async (...args) => { calls.downloads.push(args); return true },
       printCttLabel: (...args) => { calls.prints.push(args); return true },
+      downloadCertificateOnMobile: () => {},
     },
     '@/lib/hooks/useTrackingPolling': { useTrackingPolling() {} },
     '@/components/shipments/ShipmentParcelWeight': { ShipmentParcelWeight: 'span' }, '@/components/ui/popover': { Popover: 'div', PopoverTrigger: 'button', PopoverContent: 'div' }, '@/components/shipments/ObservationsIcon': { ObservationsIcon: () => null },

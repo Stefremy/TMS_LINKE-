@@ -208,3 +208,8 @@ export async function printCttLabel(labelInput?: string | null, targetWindow?: W
 }
 
 
+
+/** No telemóvel o certificado CTT descarrega logo, como a etiqueta; no computador fica o aviso com o botão. */
+export function downloadCertificateOnMobile(base64: string, filename = "Certificado_Aceitacao_CTT.pdf") {
+  if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) void downloadCttLabel(base64, filename)
+}
