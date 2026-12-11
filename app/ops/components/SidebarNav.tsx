@@ -30,12 +30,16 @@ import {
   Brain
 } from "lucide-react"
 
+/** A sub-item is active on its own page and on the pages it groups (e.g. Contas Corrente's tabs). */
+const subActive = (sub: { href?: string; also?: string[] }, pathname: string) =>
+  [sub.href, ...(sub.also || [])].some(href => href && (pathname === href || pathname.startsWith(href + "/")))
+
 type NavItem = {
   title: string
   href: string
   icon: React.ElementType
   badge?: number | string
-  subItems?: { title: string; href?: string; isSeparator?: boolean }[]
+  subItems?: { title: string; href?: string; isSeparator?: boolean; also?: string[] }[]
 }
 
 type NavSection = {
@@ -94,10 +98,7 @@ const navConfig: NavSection[] = [
         href: "/ops/faturacao", 
         icon: Receipt,
         subItems: [
-          { title: "Contas Corrente", href: "/ops/faturacao/contas-corrente" },
-          { title: "Faturação Clientes", href: "/ops/faturacao/clientes" },
-          { title: "Notas de Crédito", href: "/ops/faturacao/notas-credito" },
-          { title: "Indemnizações", href: "/ops/faturacao/indemnizacoes" },
+          { title: "Contas Corrente", href: "/ops/faturacao/contas-corrente", also: ["/ops/faturacao/clientes", "/ops/faturacao/notas-credito", "/ops/faturacao/indemnizacoes"] },
           { title: "Análise Estatística", href: "/ops/faturacao/estatistica" },
           { title: "Configuração Faturação", href: "/ops/configuracao/faturacao" },
         ]
@@ -176,7 +177,7 @@ export function SidebarNav({ collapsed = false, canAccessDocuments = false, canS
       section.items.forEach((item) => {
         if (item.subItems) {
           const isChildActive = item.subItems.some((sub) => {
-             return sub.href && (pathname === sub.href || pathname.startsWith(sub.href + "/"))
+             return subActive(sub, pathname)
           })
           if (isChildActive && !newOpenItems[item.title]) {
             newOpenItems[item.title] = true
@@ -216,7 +217,7 @@ export function SidebarNav({ collapsed = false, canAccessDocuments = false, canS
                   : pathname.startsWith(item.href)
 
                 const isGroupActive = hasSubItems && item.subItems!.some(sub =>
-                  sub.href && (pathname === sub.href || pathname.startsWith(sub.href + "/"))
+                  subActive(sub, pathname)
                 )
 
                 if (hasSubItems) {
@@ -246,7 +247,7 @@ export function SidebarNav({ collapsed = false, canAccessDocuments = false, canS
                               </div>
                             )
                           }
-                          const isSubActive = pathname === sub.href
+                          const isSubActive = pathname === sub.href || Boolean(sub.also?.includes(pathname))
                           return (
                             <Link
                               key={sub.title}
@@ -320,7 +321,7 @@ export function SidebarNav({ collapsed = false, canAccessDocuments = false, canS
               if (hasSubItems) {
                 const isOpen = openItems[item.title] || false
                 const isGroupActive = item.subItems!.some(sub => 
-                  sub.href && (pathname === sub.href || pathname.startsWith(sub.href + "/"))
+                  subActive(sub, pathname)
                 )
 
                 return (
@@ -361,7 +362,7 @@ export function SidebarNav({ collapsed = false, canAccessDocuments = false, canS
                               </div>
                             )
                           }
-                          const isSubActive = pathname === sub.href
+                          const isSubActive = pathname === sub.href || Boolean(sub.also?.includes(pathname))
                           return (
                             <Link
                               key={sub.title}

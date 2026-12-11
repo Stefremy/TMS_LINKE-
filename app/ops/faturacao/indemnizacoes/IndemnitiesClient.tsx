@@ -1,4 +1,5 @@
 'use client'
+import { BillingTabs } from "../BillingTabs"
 import { Fragment, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, Building, HandCoins, Loader2, Package, Search } from 'lucide-react'
@@ -40,6 +41,7 @@ export function IndemnitiesClient({ indemnities, clients }: { indemnities: Indem
         <span>Por pagar: <span className="font-mono">{euro(pending.reduce((s, i) => s + i.amount_cents, 0))}</span> · {pending.length}</span>
       </div>
     </div>
+    <BillingTabs active="indemnizacoes" />
     <NewIndemnity clients={clients} />
     <History indemnities={indemnities} />
   </div>

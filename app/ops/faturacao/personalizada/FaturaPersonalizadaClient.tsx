@@ -1,4 +1,5 @@
 "use client"
+import { BillingTabs } from "../BillingTabs"
 import { errorMessage } from "@/lib/errors"
 
 
@@ -407,20 +408,7 @@ export default function FaturaPersonalizadaClient({
         </div>
       </div>
 
-      {/* Navegação por Abas (Tabs) */}
-      <div className="flex items-center gap-2 border-b border-[var(--border-subtle)]">
-        <Link
-          href="/ops/faturacao/contas-corrente"
-          className="px-4 py-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-b-2 border-transparent hover:border-[var(--border-strong)] transition-colors flex items-center gap-2"
-        >
-          <Building aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--text-tertiary)]" />
-          Contas Corrente (Envios de Transporte)
-        </Link>
-        <div className="px-4 py-2.5 text-xs font-bold text-[var(--accent)] border-b-2 border-[var(--accent)] flex items-center gap-2 bg-[var(--accent-soft)]/50 rounded-t-md">
-          <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--accent)]" />
-          Fatura Personalizada (Serviços & Consultoria)
-        </div>
-      </div>
+      <BillingTabs active="personalizada" />
 
       {/* Modal de Sucesso com Link do PDF */}
       {successData && (

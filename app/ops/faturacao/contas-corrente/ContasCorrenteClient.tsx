@@ -1,4 +1,5 @@
 "use client"
+import { BillingTabs } from "../BillingTabs"
 import { notify } from "@/lib/notify"
 import type { Cliente } from "@/app/ops/entidades/clientes/types"
 import type { ShipmentRecord } from "@/lib/services/shipments/types"
@@ -11,7 +12,7 @@ import * as React from "react"
 import {CreditNoteButton} from "../notas-credito/components/CreditNoteButton"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Trash2, Building, FolderOpen, FileText, ChevronDown, ChevronRight, Euro, Plug, ReceiptText, Loader2, AlertCircle, Download, Calendar, Package, CheckCircle2, X, Mail, Send, Search } from "lucide-react"
+import { Trash2, FolderOpen, FileText, ChevronDown, ChevronRight, Euro, Plug, ReceiptText, Loader2, AlertCircle, Download, Calendar, Package, CheckCircle2, X, Mail, Send, Search } from "lucide-react"
 import { groupInvoiceArchive, isInvoicePaid } from "@/lib/billing/invoice-archive"
 import { PENDING_FILTERS, PENDING_SORTS, viewPendingClients, type PendingFilter, type PendingSort } from "@/lib/billing/pending-clients-view"
 import { InvoiceIssueButton } from "./InvoiceIssueButton"
@@ -431,20 +432,7 @@ export default function ContasCorrenteClient({
         </div>
       </div>
 
-      {/* Navegação por Abas (Tabs) */}
-      <div className="flex items-center gap-2 border-b border-[var(--border-subtle)]">
-        <div className="px-4 py-2.5 text-xs font-bold text-[var(--accent)] border-b-2 border-[var(--accent)] flex items-center gap-2 bg-[var(--accent-soft)]/50 rounded-t-md">
-          <Building aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--accent)]" />
-          Contas Corrente (Envios de Transporte)
-        </div>
-        <Link
-          href="/ops/faturacao/clientes"
-          className="px-4 py-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-b-2 border-transparent hover:border-[var(--border-strong)] transition-colors flex items-center gap-2"
-        >
-          <FileText aria-hidden="true" strokeWidth={1.75} className="w-4 h-4 text-[var(--text-tertiary)]" />
-          Fatura Personalizada (Serviços & Consultoria)
-        </Link>
-      </div>
+      <BillingTabs active="contas" />
 
       {planningPanel}
 
