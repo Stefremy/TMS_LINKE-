@@ -209,7 +209,7 @@ test('the route checks origin, sign-in and the API key, and never sends the key 
   assert.doesNotMatch(widget, /ANTHROPIC|dangerouslySetInnerHTML/)
 })
 
-const tools = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto') })('lib/assistant/tools.ts')
+const tools = createLoader({ 'server-only': {}, 'node:crypto': require('node:crypto'), zod: require('zod') })('lib/assistant/tools.ts')
 const SHIP = { id: 's1', tracking_number: 'LTK1234567', carrier_tracking_number: 'DA123456789PT', status: 'em_transito', ops_substatus: null, recipient_name: 'Maria Silva',
   recipient_zip4: '4800', recipient_zip3: '019', service_type: 'Linke Expresso', carrier_code: 'ctt', created_at: '2026-12-09T10:00:00Z', updated_at: '2026-12-10T09:00:00Z', buy_price: 2.1, sell_price: 4.5 }
 
@@ -263,6 +263,23 @@ test('Linko drafts never invent data and only become a card when complete', asyn
   const island = tools.linkoDraft('simular_preco', { codigo_postal: '9000-100', peso_kg: 5 })
   assert.equal(island.card, undefined); assert.ok(island.missing.some(f => /medidas/.test(f)))
   assert.equal(tools.linkoDraft('simular_preco', { codigo_postal: '9000-100', peso_kg: 5, comprimento_cm: 30, largura_cm: 20, altura_cm: 10 }).card.kind, 'preco')
+})
+
+test('Linko pickup drafts read the day, never go to the past and need the weights', async () => {
+  const today = '2026-12-11'
+  assert.equal(tools.pickupDay('hoje', today), today); assert.equal(tools.pickupDay('amanhã', today), '2026-12-12')
+  assert.equal(tools.pickupDay('15/12', today), '2026-12-15'); assert.equal(tools.pickupDay('05/01', today), '2027-01-05'); assert.equal(tools.pickupDay('sexta', today), '')
+  assert.ok(tools.linkoPickup({ dia: '2026-12-10', peso_kg: 3 }, today).missing.some(f => /a partir de hoje/.test(f)))
+  assert.ok(tools.linkoPickup({ dia: '31/02', peso_kg: 3 }, today).missing.includes('dia da recolha'))
+  assert.ok(tools.linkoPickup({ dia: 'amanhã' }, today).missing.some(f => /peso total/.test(f)))
+  assert.ok(tools.linkoPickup({ dia: 'amanhã', volumes: 3, peso_kg: 10 }, today).missing.some(f => /mais pesado/.test(f)))
+  const ok = tools.linkoPickup({ dia: 'amanhã', volumes: 3, peso_kg: 10, peso_maior_kg: 5, transportadora: 'Correos', observacoes: 'x'.repeat(80) }, today).card
+  assert.equal(ok.kind, 'recolha'); assert.equal(ok.pickup.carrier, 'correos_express'); assert.equal(ok.pickup.notes.length, 50)
+  assert.equal(tools.linkoPickup({ dia: 'hoje', peso_kg: 2 }, today).card.pickup.heaviestWeightKg, 2) // one volume: same weight, as the form requires
+  const db = database(() => ({ data: null }))
+  let card = null
+  const shown = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'preparar_recolha', { dia: 'hoje', peso_kg: 2 }, c => { card = c }))
+  assert.equal(shown.cartao_mostrado, true); assert.equal(card.kind, 'recolha'); assert.equal(db.calls.length, 0) // drafting reads and writes nothing
 })
 
 test('the route strips the card separator from model text and the widget only emits after a checked confirmation', () => {

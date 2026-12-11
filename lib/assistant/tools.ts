@@ -7,7 +7,7 @@ import { loadInvoiceCredits, invoiceCreditSummary } from "@/lib/billing/credit-n
 import { isPartiallyPaid } from "@/lib/billing/partial-payments"
 import { PICKUP_REQUEST_ACTION, pickupWhen } from "@/lib/pickup-request-notifications"
 import type { BillingStatement } from "@/lib/billing/types"
-import type { ClientPickupRequest } from "@/lib/client-pickup-requests"
+import { pickupRequestToday, type ClientPickupRequest } from "@/lib/client-pickup-requests"
 import { normalizeOrderPostal } from "@/lib/ecommerce/order-shipment-prefill"
 import { requiresShipmentDimensions } from "@/lib/services/shipments/parcel-dimensions"
 
@@ -68,6 +68,17 @@ export const LINKO_TOOLS = [
     }, required: ["codigo_postal", "peso_kg"] },
   },
   {
+    name: "preparar_recolha",
+    description: "Prepara um pedido de recolha (a transportadora vem buscar as encomendas ao cliente). Não pede nada: mostra ao cliente um cartão com os dados e a morada de recolha, e só o cliente, depois de conferir, carrega em «Enviar pedido à Linke». Usa só dados que o cliente escreveu.",
+    input_schema: { type: "object", properties: {
+      dia: { type: "string", description: "Dia pretendido: «hoje», «amanhã», AAAA-MM-DD ou DD/MM" },
+      transportadora: { type: "string", enum: ["CTT", "Correos"], description: "CTT Expresso se o cliente não disser" },
+      volumes: { type: "integer", minimum: 1, maximum: 1000 }, peso_kg: { type: "number", description: "Peso total de todos os volumes" },
+      peso_maior_kg: { type: "number", description: "Peso do volume mais pesado (só se houver mais de um volume)" },
+      observacoes: { type: "string", description: "Máx. 50 caracteres" },
+    } },
+  },
+  {
     name: "consultar_recolhas",
     description: "Pedidos de recolha deste cliente (mais recentes primeiro): dia e período, estado, transportadora e referência.",
     input_schema: { type: "object", properties: { limite: { type: "integer", minimum: 1, maximum: 10 } } },
@@ -108,7 +119,9 @@ async function shipmentByCode(db: SupabaseClient, scope: LinkoToolScope, code: s
 export type LinkoDraft = { recipientName: string; recipientAddress: string; recipientPostal: string; recipientCity: string; recipientCountry: "PT" | "ES"
   recipientPhone: string; recipientEmail: string; weightKg: number; volumesCount: number; lengthCm: number; widthCm: number; heightCm: number
   codValue: number; reference: string; observations: string }
-export type LinkoCard = { kind: "envio" | "preco"; draft: LinkoDraft }
+/** Pickup proposal: the browser adds the pickup address and sends it through the same action as the Recolhas page. */
+export type LinkoPickupDraft = { date: string; carrier: "ctt_expresso" | "correos_express"; volumes: number; weightKg: number; heaviestWeightKg: number; notes: string }
+export type LinkoCard = { kind: "envio" | "preco"; draft: LinkoDraft } | { kind: "recolha"; pickup: LinkoPickupDraft }
 
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : ""
 const amount = (value: unknown, max: number) => { const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? Math.min(Math.round(n * 1000) / 1000, max) : 0 }
@@ -138,6 +151,35 @@ export function linkoDraft(name: string, args: Record<string, unknown>): { card?
   return missing.length ? { missing } : { missing, card: { kind: name === "preparar_envio" ? "envio" : "preco", draft } }
 }
 
+/** Day the client asked for, as YYYY-MM-DD in Lisbon time; "" when it cannot be read. */
+export function pickupDay(value: unknown, today = pickupRequestToday()) {
+  const raw = fold(value), base = new Date(`${today}T12:00:00Z`)
+  const shift = (days: number) => new Date(base.getTime() + days * 86_400_000).toISOString().slice(0, 10)
+  if (raw === "hoje") return today
+  if (raw === "amanha") return shift(1)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const m = raw.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}))?$/)
+  if (!m) return ""
+  const year = m[3] ? Number(m[3]) : Number(today.slice(0, 4)), date = `${year}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`
+  // DD/MM without a year that is already past means next year (e.g. 05/01 asked in December).
+  return !m[3] && date < today ? `${year + 1}${date.slice(4)}` : date
+}
+
+/** Builds the card for preparar_recolha, or lists what is still missing. */
+export function linkoPickup(args: Record<string, unknown>, today = pickupRequestToday()): { card?: LinkoCard; missing: string[] } {
+  const date = pickupDay(args.dia, today), volumes = Math.min(Math.max(Number.parseInt(String(args.volumes ?? 1), 10) || 1, 1), 1000)
+  const weightKg = amount(args.peso_kg, 20000), heaviestWeightKg = volumes === 1 ? weightKg : amount(args.peso_maior_kg, 20000)
+  const missing: string[] = []
+  const valid = date && Number.isFinite(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date
+  if (!valid) missing.push("dia da recolha")
+  else if (date < today) missing.push("dia da recolha a partir de hoje")
+  if (!weightKg) missing.push("peso total em kg")
+  if (volumes > 1 && (!heaviestWeightKg || heaviestWeightKg > weightKg)) missing.push("peso do volume mais pesado (até ao peso total)")
+  if (missing.length) return { missing }
+  return { missing, card: { kind: "recolha", pickup: { date, carrier: fold(args.transportadora).startsWith("correos") ? "correos_express" : "ctt_expresso",
+    volumes, weightKg, heaviestWeightKg, notes: text(args.observacoes, 50) } } }
+}
+
 /** Runs one tool call and returns its result as compact JSON text for the model. `onCard` receives a card to show under the answer. */
 export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, name: string, input: unknown, onCard?: (card: LinkoCard) => void): Promise<string> {
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
@@ -148,6 +190,12 @@ export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, na
     return JSON.stringify({ cartao_mostrado: true, nota: name === "preparar_envio"
       ? "O cartão com os dados e o preço aparece por baixo da tua resposta. Diz numa frase curta para conferir os dados e escolher o serviço, e carregar em «Emitir etiqueta». Não digas preços nem que o envio já foi criado."
       : "O cartão com os serviços e os preços aparece por baixo da tua resposta. Diz numa frase curta que os preços estão no cartão. Não digas valores." })
+  }
+  if (name === "preparar_recolha") {
+    const { card, missing } = linkoPickup(args)
+    if (!card) return JSON.stringify({ cartao_mostrado: false, hoje: day(pickupRequestToday()), faltam: missing, nota: "Pede ao cliente só o que falta, numa frase. Não inventes." })
+    onCard?.(card)
+    return JSON.stringify({ cartao_mostrado: true, nota: "O cartão com os dados e a morada de recolha aparece por baixo da tua resposta. Diz numa frase curta para conferir e carregar em «Enviar pedido à Linke». O dia e o período são preferências que a equipa confirma com a transportadora. Não digas que a recolha já foi pedida." })
   }
   if (name === "consultar_envio") {
     const code = String(args.codigo || "").replace(/\s+/g, "").toUpperCase()

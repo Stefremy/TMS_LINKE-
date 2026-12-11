@@ -44,7 +44,7 @@ function openPrintTab() {
  * Linko's draft, priced with the client's own table exactly like the new-shipment form, and emitted only when the
  * client has checked the data and clicks the button. Nothing is created by Linko himself.
  */
-export function LinkoShipmentCard({ card, done, onDone }: { card: LinkoCard; done?: LinkoCardDone; onDone: (done: LinkoCardDone) => void }) {
+export function LinkoShipmentCard({ card, done, onDone }: { card: Extract<LinkoCard, { kind: 'envio' | 'preco' }>; done?: LinkoCardDone; onDone: (done: LinkoCardDone) => void }) {
   const { client, basePath } = useClientScope()
   const draft = card.draft
   const [services, setServices] = useState<ServicoLinke[] | null>(null)

@@ -6,6 +6,7 @@ import { UnreadBadge } from '@/components/client-chat/NewMessagePopup'
 import { useChatPanel } from '@/components/client-chat/useChatPanel'
 import { useClientScope } from './ClientScope'
 import { LinkoShipmentCard, type LinkoCardDone } from './LinkoShipmentCard'
+import { LinkoPickupCard } from './LinkoPickupCard'
 import type { LinkoCard } from '@/lib/assistant/tools'
 
 type Mood = 'awake' | 'falling' | 'asleep' | 'waking'
@@ -338,7 +339,9 @@ export function LinkoAssistant() {
             {messages.map((m, i) => (
               <div key={i} className={m.role === 'user' ? 'flex justify-end' : ''}>
                 <Bubble role={m.role}>{m.pending && !m.text ? <Typing /> : m.role === 'assistant' ? <RichText text={m.text} /> : m.text}</Bubble>
-                {m.card && <LinkoShipmentCard card={m.card} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />}
+                {m.card && (m.card.kind === 'recolha'
+                  ? <LinkoPickupCard pickup={m.card.pickup} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />
+                  : <LinkoShipmentCard card={m.card} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />)}
                 {m.role === 'assistant' && m.id && !m.pending && (
                   <div className="mt-1 flex gap-1 pl-1">
                     <button type="button" aria-label="Resposta útil" aria-pressed={m.rating === 1} onClick={() => rate(i, 1)} className={`rounded p-1 ${m.rating === 1 ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}`}><ThumbsUp className="h-3.5 w-3.5" /></button>
