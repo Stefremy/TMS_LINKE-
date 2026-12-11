@@ -10,13 +10,15 @@ import { getShipmentLabelAction, markShipmentLabelPrintedAction } from '@/app/ac
 import { convertZplToPdfAction } from '@/app/actions/ctt'
 import { printCttLabel } from '@/lib/label-utils'
 import { getClientServiceName } from '@/lib/services/client-service-label'
-import { shipmentDefaults } from '@/components/shipments/form/schema'
 import { getShipmentQuote } from '@/components/shipments/form/useShipmentQuote'
 import { money } from '@/components/shipments/form/steps/ServiceStep'
 import type { LinkoCard } from '@/lib/assistant/tools'
 import { useClientScope } from './ClientScope'
+import { linkoFormValues } from '@/lib/assistant/linko-form-values'
+import { LinkoQuoteCard } from './LinkoQuoteCard'
 
 export type LinkoCardDone = { guia: string; id?: string }
+const countryLabel = (code: string) => { if (code === 'PT') return ''; try { return `, ${new Intl.DisplayNames(['pt-PT'], { type: 'region' }).of(code) || code}` } catch { return `, ${code}` } }
 type Island = '' | 'air' | 'sea' | 'other'
 const COD_CODES = ['cod', 'correos_cod']
 
@@ -60,10 +62,7 @@ export function LinkoShipmentCard({ card, done, onDone }: { card: Extract<LinkoC
     return () => { active = false }
   }, [])
 
-  const values = useMemo(() => shipmentDefaults(client, {
-    ...draft, recipientName: draft.recipientName || 'Simulação', serviceId, islandTransportMode: island,
-    selectedSpecialServices: draft.codValue > 0 ? COD_CODES : [],
-  }), [client, draft, serviceId, island])
+  const values = useMemo(() => linkoFormValues(client, draft, serviceId, island), [client, draft, serviceId, island])
   const quote = useMemo(() => services ? getShipmentQuote({ client, services, values, role: 'client' }) : null, [client, services, values])
   const options = quote?.options.filter(o => !o.requiresQuotation) || []
   // A single available service is chosen for the client; with several, the client picks one.
@@ -117,10 +116,10 @@ export function LinkoShipmentCard({ card, done, onDone }: { card: Extract<LinkoC
         {card.kind === 'envio' && <>
           {row('De', client.short_name || client.legal_name || '')}
           {row('Para', draft.recipientName)}
-          {row('Morada', `${draft.recipientAddress}, ${draft.recipientPostal} ${draft.recipientCity}${draft.recipientCountry === 'ES' ? ', Espanha' : ''}`)}
+          {row('Morada', `${draft.recipientAddress}, ${draft.recipientPostal} ${draft.recipientCity}${countryLabel(draft.recipientCountry)}`)}
           {row('Contacto', [draft.recipientPhone, draft.recipientEmail].filter(Boolean).join(' · '))}
         </>}
-        {card.kind === 'preco' && row('Destino', `${draft.recipientPostal}${draft.recipientCountry === 'ES' ? ', Espanha' : ''}`)}
+        {card.kind === 'preco' && row('Destino', `${draft.recipientPostal}${countryLabel(draft.recipientCountry)}`)}
         {row('Volumes', `${draft.volumesCount} · ${kg(draft.weightKg)}${dims ? ` · ${dims}` : ''}`)}
         {row('Cobrança', draft.codValue > 0 ? money(draft.codValue) : '')}
         {card.kind === 'envio' && row('Referência', draft.reference)}
@@ -168,6 +167,11 @@ export function LinkoShipmentCard({ card, done, onDone }: { card: Extract<LinkoC
                 ) : <div key={option.service.id} className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] p-2">{body}</div>
               })}
             </fieldset>
+          ) : draft.recipientCountry !== 'PT' && draft.recipientCountry !== 'ES' ? (
+            // No service for this country in the client's table: the Linke team quotes it instead.
+            <><p className="text-[var(--text-secondary)]">A sua tabela não tem serviço para este país. Pode pedir uma proposta à Linke:</p>
+              <LinkoQuoteCard quote={{ country: draft.recipientCountry, postal: draft.recipientPostal, city: draft.recipientCity, weightKg: draft.weightKg,
+                volumes: draft.volumesCount, lengthCm: draft.lengthCm, widthCm: draft.widthCm, heightCm: draft.heightCm }} /></>
           ) : <p className="text-[var(--text-secondary)]">{quote.blockedReason || 'Não há serviços disponíveis para este destino.'}</p>}
 
           {card.kind === 'envio' && options.length > 0 && <>

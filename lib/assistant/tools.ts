@@ -1,4 +1,5 @@
 import "server-only"
+import { z } from "zod"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { getShipmentStatusConfig } from "@/lib/status-helpers"
 import { loadClientCodPage } from "@/lib/services/reembolsos/client-cod-payout"
@@ -10,6 +11,8 @@ import type { BillingStatement } from "@/lib/billing/types"
 import { pickupRequestToday, type ClientPickupRequest } from "@/lib/client-pickup-requests"
 import { normalizeOrderPostal } from "@/lib/ecommerce/order-shipment-prefill"
 import { requiresShipmentDimensions } from "@/lib/services/shipments/parcel-dimensions"
+import { isDestinationPostalReady } from "@/lib/services/shipment-service-options"
+import { isShipmentDestinationAvailable } from "@/lib/services/shipment-destination-policy"
 
 /**
  * Read-only tools Linko may call. Every query is bound to the client authorized for this chat
@@ -50,10 +53,10 @@ export const LINKO_TOOLS = [
   },
   {
     name: "preparar_envio",
-    description: "Prepara um NOVO envio com os dados que o cliente escreveu. Não cria nada: mostra ao cliente um cartão com os dados e o preço, e só o cliente, depois de conferir, carrega em «Emitir etiqueta». Usa só dados que o cliente escreveu; nunca inventes nem completes moradas, códigos postais ou telefones. Só Portugal e Espanha.",
+    description: "Prepara um NOVO envio com os dados que o cliente escreveu. Não cria nada: mostra ao cliente um cartão com os dados e o preço, e só o cliente, depois de conferir, carrega em «Emitir etiqueta». Usa só dados que o cliente escreveu; nunca inventes nem completes moradas, códigos postais ou telefones. Portugal, Espanha e países da UE (o cartão usa a tabela do cliente); fora da UE usa preparar_cotacao_internacional.",
     input_schema: { type: "object", properties: {
       nome: { type: "string", description: "Nome do destinatário" }, morada: { type: "string" }, codigo_postal: { type: "string" }, localidade: { type: "string" },
-      pais: { type: "string", enum: ["PT", "ES"] }, telefone: { type: "string" }, email: { type: "string" },
+      pais: { type: "string", description: "Código ISO de 2 letras do país (PT se o cliente não disser)" }, telefone: { type: "string" }, email: { type: "string" },
       peso_kg: { type: "number" }, volumes: { type: "integer", minimum: 1, maximum: 20 }, cobranca_eur: { type: "number", description: "Valor à cobrança, se houver" },
       comprimento_cm: { type: "number" }, largura_cm: { type: "number" }, altura_cm: { type: "number" },
       referencia: { type: "string" }, observacoes: { type: "string" },
@@ -63,7 +66,7 @@ export const LINKO_TOOLS = [
     name: "simular_preco",
     description: "Simula o preço de um envio com a tabela deste cliente. Mostra um cartão com os serviços disponíveis e os preços; tu não sabes nem dizes valores.",
     input_schema: { type: "object", properties: {
-      codigo_postal: { type: "string" }, pais: { type: "string", enum: ["PT", "ES"] }, peso_kg: { type: "number" }, volumes: { type: "integer", minimum: 1, maximum: 20 },
+      codigo_postal: { type: "string" }, pais: { type: "string", description: "Código ISO de 2 letras do país (PT se o cliente não disser)" }, peso_kg: { type: "number" }, volumes: { type: "integer", minimum: 1, maximum: 20 },
       cobranca_eur: { type: "number" }, comprimento_cm: { type: "number" }, largura_cm: { type: "number" }, altura_cm: { type: "number" },
     }, required: ["codigo_postal", "peso_kg"] },
   },
@@ -77,6 +80,15 @@ export const LINKO_TOOLS = [
       peso_maior_kg: { type: "number", description: "Peso do volume mais pesado (só se houver mais de um volume)" },
       observacoes: { type: "string", description: "Máx. 50 caracteres" },
     } },
+  },
+  {
+    name: "preparar_cotacao_internacional",
+    description: "Para envios fora de Portugal e Espanha (ex.: EUA, Brasil, Reino Unido): a Linke não tem preço automático, a equipa faz uma proposta. Mostra ao cliente um cartão que abre o pedido de envio aéreo internacional já preenchido com o país, o peso e as medidas; o cliente completa o destinatário e o conteúdo e envia. Usa só dados que o cliente escreveu.",
+    input_schema: { type: "object", properties: {
+      pais: { type: "string", description: "Código ISO de 2 letras do país de destino (ex.: US, BR, GB)" }, peso_kg: { type: "number" },
+      volumes: { type: "integer", minimum: 1, maximum: 1000 }, comprimento_cm: { type: "number" }, largura_cm: { type: "number" }, altura_cm: { type: "number" },
+      codigo_postal: { type: "string" }, localidade: { type: "string" },
+    }, required: ["pais"] },
   },
   {
     name: "consultar_recolhas",
@@ -116,29 +128,36 @@ async function shipmentByCode(db: SupabaseClient, scope: LinkoToolScope, code: s
 }
 
 /** Draft shown in the chat card. It is only a proposal: the browser prices it and the client emits it through the normal form action. */
-export type LinkoDraft = { recipientName: string; recipientAddress: string; recipientPostal: string; recipientCity: string; recipientCountry: "PT" | "ES"
+export type LinkoDraft = { recipientName: string; recipientAddress: string; recipientPostal: string; recipientCity: string; recipientCountry: string
   recipientPhone: string; recipientEmail: string; weightKg: number; volumesCount: number; lengthCm: number; widthCm: number; heightCm: number
   codValue: number; reference: string; observations: string }
 /** Pickup proposal: the browser adds the pickup address and sends it through the same action as the Recolhas page. */
 export type LinkoPickupDraft = { date: string; carrier: "ctt_expresso" | "correos_express"; volumes: number; weightKg: number; heaviestWeightKg: number; notes: string }
-export type LinkoCard = { kind: "envio" | "preco"; draft: LinkoDraft } | { kind: "recolha"; pickup: LinkoPickupDraft }
+/** International air quotation: only opens the request form prefilled; the client completes and sends it there. */
+export type LinkoQuoteDraft = { country: string; weightKg: number; volumes: number; lengthCm: number; widthCm: number; heightCm: number; postal: string; city: string }
+export type LinkoCard = { kind: "envio" | "preco"; draft: LinkoDraft } | { kind: "recolha"; pickup: LinkoPickupDraft } | { kind: "internacional"; quote: LinkoQuoteDraft }
 
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : ""
+const PHONE = /^\+?[\d\s().-]{7,22}$/ // the shipment form's phone rule
+/** Box measurement in cm; under the form's 0.1 cm minimum it is not a measurement. */
+const size = (value: unknown, max: number) => { const n = amount(value, max); return n >= 0.1 ? n : 0 }
 const amount = (value: unknown, max: number) => { const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? Math.min(Math.round(n * 1000) / 1000, max) : 0 }
 
 /** Builds the card for preparar_envio / simular_preco, or lists what is still missing. */
 export function linkoDraft(name: string, args: Record<string, unknown>): { card?: LinkoCard; missing: string[] } {
-  const country = args.pais === "ES" ? "ES" : "PT"
+  const asked = text(args.pais, 40).toUpperCase(), country = asked === "UK" ? "GB" : asked || "PT"
+  if (!/^[A-Z]{2}$/.test(country)) return { missing: ["país de destino (código de 2 letras, ex.: FR)"] }
   const draft: LinkoDraft = {
     recipientName: text(args.nome, 100), recipientAddress: text(args.morada, 200), recipientCity: text(args.localidade, 100), recipientCountry: country,
     recipientPostal: normalizeOrderPostal(text(args.codigo_postal, 20), country), recipientPhone: text(args.telefone, 22), recipientEmail: text(args.email, 120),
     weightKg: amount(args.peso_kg, 2000), volumesCount: Math.min(Math.max(Number.parseInt(String(args.volumes ?? 1), 10) || 1, 1), 20),
-    lengthCm: amount(args.comprimento_cm, 500), widthCm: amount(args.largura_cm, 300), heightCm: amount(args.altura_cm, 300),
+    lengthCm: size(args.comprimento_cm, 500), widthCm: size(args.largura_cm, 300), heightCm: size(args.altura_cm, 300),
     codValue: Math.round(amount(args.cobranca_eur, 100000) * 100) / 100, reference: text(args.referencia, 100), observations: text(args.observacoes, 500),
   }
+  // Customs destinations (outside the EU, Canaries…) are closed for normal shipments: only the air quotation applies.
+  if (!isShipmentDestinationAvailable(country, draft.recipientPostal)) return { missing: ["destino com alfândega: não há envio normal; usa preparar_cotacao_internacional"] }
   const missing: string[] = []
-  const postalOk = country === "PT" ? /^\d{4}-\d{3}$/.test(draft.recipientPostal) : /^\d{5}$/.test(draft.recipientPostal)
-  if (!postalOk) missing.push(country === "PT" ? "código postal completo (0000-000)" : "código postal (5 dígitos)")
+  if (!isDestinationPostalReady(country, draft.recipientPostal)) missing.push(country === "PT" ? "código postal completo (0000-000)" : country === "ES" ? "código postal (5 dígitos)" : "código postal completo do destino")
   if (!draft.weightKg) missing.push("peso em kg")
   // Islands and Spain are priced by real measurements (see no-bulk-island rule): never assume them.
   if (requiresShipmentDimensions(country, draft.recipientPostal) && !(draft.lengthCm && draft.widthCm && draft.heightCm)) missing.push("medidas da caixa (comprimento, largura e altura em cm)")
@@ -146,6 +165,9 @@ export function linkoDraft(name: string, args: Record<string, unknown>): { card?
     if (!draft.recipientName) missing.push("nome do destinatário")
     if (!draft.recipientAddress) missing.push("morada")
     if (!draft.recipientCity) missing.push("localidade")
+    // Same contact rules as the shipment form: a card must never fail at emission.
+    if (draft.recipientPhone && !PHONE.test(draft.recipientPhone)) missing.push("telefone válido do destinatário")
+    if (draft.recipientEmail && !z.email().safeParse(draft.recipientEmail).success) missing.push("email válido do destinatário")
     if (!draft.recipientPhone && !draft.recipientEmail) missing.push("telefone ou email do destinatário")
   }
   return missing.length ? { missing } : { missing, card: { kind: name === "preparar_envio" ? "envio" : "preco", draft } }
@@ -180,6 +202,18 @@ export function linkoPickup(args: Record<string, unknown>, today = pickupRequest
     volumes, weightKg, heaviestWeightKg, notes: text(args.observacoes, 50) } } }
 }
 
+/** Builds the card for preparar_cotacao_internacional, or lists what is still missing. */
+export function linkoQuote(args: Record<string, unknown>): { card?: LinkoCard; missing: string[] } {
+  const country = text(args.pais, 40).toUpperCase() // checked whole: «Estados Unidos» must not become «ES»
+  const quote: LinkoQuoteDraft = { country, weightKg: amount(args.peso_kg, 2000), volumes: Math.min(Math.max(Number.parseInt(String(args.volumes ?? 1), 10) || 1, 1), 1000),
+    lengthCm: amount(args.comprimento_cm, 500), widthCm: amount(args.largura_cm, 300), heightCm: amount(args.altura_cm, 300), postal: text(args.codigo_postal, 20), city: text(args.localidade, 100) }
+  const missing: string[] = []
+  if (!/^[A-Z]{2}$/.test(country)) missing.push("país de destino")
+  else if (country === "PT" || country === "ES") return { missing: ["Portugal e Espanha não são internacionais: usa simular_preco ou preparar_envio"] }
+  if (!quote.weightKg) missing.push("peso em kg")
+  return missing.length ? { missing } : { missing, card: { kind: "internacional", quote } }
+}
+
 /** Runs one tool call and returns its result as compact JSON text for the model. `onCard` receives a card to show under the answer. */
 export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, name: string, input: unknown, onCard?: (card: LinkoCard) => void): Promise<string> {
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
@@ -190,6 +224,12 @@ export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, na
     return JSON.stringify({ cartao_mostrado: true, nota: name === "preparar_envio"
       ? "O cartão com os dados e o preço aparece por baixo da tua resposta. Diz numa frase curta para conferir os dados e escolher o serviço, e carregar em «Emitir etiqueta». Não digas preços nem que o envio já foi criado."
       : "O cartão com os serviços e os preços aparece por baixo da tua resposta. Diz numa frase curta que os preços estão no cartão. Não digas valores." })
+  }
+  if (name === "preparar_cotacao_internacional") {
+    const { card, missing } = linkoQuote(args)
+    if (!card) return JSON.stringify({ cartao_mostrado: false, faltam: missing, nota: "Pede ao cliente só o que falta, numa frase. Não inventes." })
+    onCard?.(card)
+    return JSON.stringify({ cartao_mostrado: true, nota: "O cartão aparece por baixo da tua resposta e abre o pedido de envio aéreo internacional já preenchido. Diz numa frase curta que para fora de Portugal e Espanha a Linke faz uma proposta: basta completar o destinatário e o conteúdo e enviar o pedido. A proposta chega em Envio aéreo internacional e na Caixa de Entrada. Não digas preços nem prazos." })
   }
   if (name === "preparar_recolha") {
     const { card, missing } = linkoPickup(args)

@@ -7,6 +7,7 @@ import { useChatPanel } from '@/components/client-chat/useChatPanel'
 import { useClientScope } from './ClientScope'
 import { LinkoShipmentCard, type LinkoCardDone } from './LinkoShipmentCard'
 import { LinkoPickupCard } from './LinkoPickupCard'
+import { LinkoQuoteCard } from './LinkoQuoteCard'
 import type { LinkoCard } from '@/lib/assistant/tools'
 
 type Mood = 'awake' | 'falling' | 'asleep' | 'waking'
@@ -30,7 +31,15 @@ const DREAM_EVERY_MS: [number, number] = [7_000, 16_000]
 const DREAM_SHOW_MS = 2_500
 /** Page inactivity before Linko falls asleep. */
 const IDLE_MS = 20_000
-const SUGGESTIONS = ['Como crio um envio?', 'Como ligo a minha loja Shopify?', 'O que significa "Aguarda Entrada"?']
+/** Shortcuts on the greeting, each shown only when its capability is on (Ops › Configurações › Linko). */
+const SHORTCUTS = [
+  { label: 'Criar envio', ask: 'Quero criar um envio.', capability: 'criar_envio' },
+  { label: 'Pedir recolha', ask: 'Quero pedir uma recolha.', capability: 'pedir_recolha' },
+  { label: 'Onde está o meu envio?', ask: 'Onde está o meu envio?', capability: 'envios' },
+  { label: 'Simular preço', ask: 'Quanto custa enviar uma encomenda?', capability: 'simular_preco' },
+  { label: 'Faturas em dívida', ask: 'Tenho faturas em dívida?', capability: 'faturas' },
+  { label: 'Reembolsos', ask: 'Quanto tenho disponível em reembolsos?', capability: 'reembolsos' },
+]
 const storageKey = (clientId: string) => `linko:${clientId}`
 /** Linko's button size and the minimum gap to the screen edge, in px. */
 const SIZE = 120, EDGE = 12
@@ -187,9 +196,13 @@ export function LinkoAssistant() {
   // Off for this client (paused, not in the pilot, or monthly budget reached): Linko is not shown at all, only a
   // plain button to the team chat. Unknown until the server answers, so Linko never flashes for clients without access.
   const [available, setAvailable] = useState<boolean | null>(null)
+  const [capabilities, setCapabilities] = useState<string[]>([])
   useEffect(() => {
     let active = true
-    fetch(`/api/assistente?clientId=${encodeURIComponent(client.id)}`).then(r => r.json()).then((d: { available?: boolean }) => { if (active) setAvailable(d.available === true) }, () => { if (active) setAvailable(false) })
+    fetch(`/api/assistente?clientId=${encodeURIComponent(client.id)}`).then(r => r.json()).then((d: { available?: boolean; capabilities?: string[] }) => {
+      if (!active) return
+      setAvailable(d.available === true); setCapabilities(Array.isArray(d.capabilities) ? d.capabilities : [])
+    }, () => { if (active) setAvailable(false) })
     return () => { active = false }
   }, [client.id])
 
@@ -331,15 +344,15 @@ export function LinkoAssistant() {
             <Bubble role="assistant">{hi} Sou o Linko, o assistente virtual da Linke. Posso ajudar com envios, etiquetas, recolhas, rastreio, faturas e lojas online. Em que posso ajudar?</Bubble>
             {!messages.length && (
               <div className="flex flex-wrap gap-2 pt-1">
-                {SUGGESTIONS.map(s => (
-                  <button key={s} type="button" onClick={() => void ask(s)} className="rounded-full border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]">{s}</button>
+                {SHORTCUTS.filter(s => capabilities.includes(s.capability)).map(s => (
+                  <button key={s.label} type="button" onClick={() => void ask(s.ask)} className="rounded-full border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]">{s.label}</button>
                 ))}
               </div>
             )}
             {messages.map((m, i) => (
               <div key={i} className={m.role === 'user' ? 'flex justify-end' : ''}>
                 <Bubble role={m.role}>{m.pending && !m.text ? <Typing /> : m.role === 'assistant' ? <RichText text={m.text} /> : m.text}</Bubble>
-                {m.card && (m.card.kind === 'recolha'
+                {m.card && (m.card.kind === 'internacional' ? <LinkoQuoteCard quote={m.card.quote} /> : m.card.kind === 'recolha'
                   ? <LinkoPickupCard pickup={m.card.pickup} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />
                   : <LinkoShipmentCard card={m.card} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />)}
                 {m.role === 'assistant' && m.id && !m.pending && (

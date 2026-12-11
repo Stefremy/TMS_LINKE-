@@ -282,6 +282,28 @@ test('Linko pickup drafts read the day, never go to the past and need the weight
   assert.equal(shown.cartao_mostrado, true); assert.equal(card.kind, 'recolha'); assert.equal(db.calls.length, 0) // drafting reads and writes nothing
 })
 
+test('Linko international quotes only open the prefilled form, never for PT/ES', () => {
+  assert.ok(tools.linkoQuote({ pais: 'PT', peso_kg: 2 }).missing[0].includes('simular_preco'))
+  assert.ok(tools.linkoQuote({ pais: 'Estados Unidos', peso_kg: 2 }).missing.includes('país de destino'))
+  assert.ok(tools.linkoQuote({ pais: 'us' }).missing.includes('peso em kg'))
+  const card = tools.linkoQuote({ pais: 'us', peso_kg: '3,5', volumes: 2, comprimento_cm: 40, largura_cm: 30, altura_cm: 20 }).card
+  assert.equal(card.kind, 'internacional'); assert.equal(card.quote.country, 'US'); assert.equal(card.quote.weightKg, 3.5)
+  const prefill = createLoader({})('lib/ecommerce/order-shipment-prefill.ts').quotationPrefillFromParams
+  const params = new URLSearchParams('dest_country=us&dest_weight=3.5&dest_volumes=2&dest_length=40&dest_width=999')
+  assert.deepEqual(prefill(params), { recipientCountry: 'US', weightKg: 3.5, volumesCount: 2, lengthCm: 40, widthCm: 300 })
+  assert.equal(prefill(new URLSearchParams('dest_country=ES')), undefined) // Spain is not international
+})
+
+test('Linko prepares EU shipments with the client table and sends customs destinations to the quotation', () => {
+  const fr = tools.linkoDraft('simular_preco', { pais: 'fr', codigo_postal: '75001', peso_kg: 2, comprimento_cm: 30, largura_cm: 20, altura_cm: 10 })
+  assert.equal(fr.card.kind, 'preco'); assert.equal(fr.card.draft.recipientCountry, 'FR')
+  assert.ok(tools.linkoDraft('simular_preco', { pais: 'FR', codigo_postal: '75001', peso_kg: 2 }).missing.some(f => /medidas/.test(f)))
+  assert.ok(tools.linkoDraft('simular_preco', { pais: 'FR', codigo_postal: '7', peso_kg: 2 }).missing.some(f => /código postal/.test(f)))
+  for (const country of ['CH', 'NO', 'UK', 'US']) assert.match(tools.linkoDraft('preparar_envio', { pais: country, codigo_postal: '8001', peso_kg: 2 }).missing[0], /preparar_cotacao_internacional/)
+  assert.match(tools.linkoDraft('simular_preco', { pais: 'ES', codigo_postal: '35001', peso_kg: 2 }).missing[0], /alfândega/) // Canaries
+  assert.equal(tools.linkoDraft('simular_preco', { codigo_postal: '4000-123', peso_kg: 2 }).card.draft.recipientCountry, 'PT') // PT by default
+})
+
 test('the route strips the card separator from model text and the widget only emits after a checked confirmation', () => {
   const route = fs.readFileSync(path.join(__dirname, '..', 'app/api/assistente/route.ts'), 'utf8')
   assert.match(route, /replaceAll\(LINKO_CARD_SEPARATOR, ""\)/)

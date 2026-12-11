@@ -120,8 +120,10 @@ export async function GET(request: Request) {
     if (!ctx?.tenant_id) return reply({ available: false })
     const db = createAdminClient()
     const scope = await authorizeMessageClient(db, ctx, new URL(request.url).searchParams.get("clientId") || "")
-    const blocked = linkoApiKey() ? await linkoBlockedReason(db, scope.tenant, scope.client, await readLinkoSettings(db, scope.tenant)) : UNAVAILABLE
-    return reply({ available: !blocked, reason: blocked || undefined })
+    const settings = linkoApiKey() ? await readLinkoSettings(db, scope.tenant) : null
+    const blocked = settings ? await linkoBlockedReason(db, scope.tenant, scope.client, settings) : UNAVAILABLE
+    // Enabled capabilities: the widget only offers shortcuts to what is switched on.
+    return reply({ available: !blocked, reason: blocked || undefined, capabilities: blocked || !settings ? [] : Object.keys(settings.capabilities).filter(id => settings.capabilities[id as keyof typeof settings.capabilities]) })
   } catch { return reply({ available: false }) }
 }
 

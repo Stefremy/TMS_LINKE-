@@ -21,6 +21,7 @@ export const LINKO_CAPABILITIES = [
   { id: "recolhas", label: "Recolhas pedidas", tools: ["consultar_recolhas"] },
   { id: "pedir_recolha", label: "Pedir recolhas pelo chat (o cliente confirma e envia)", tools: ["preparar_recolha"] },
   { id: "simular_preco", label: "Simular preço", tools: ["simular_preco"] },
+  { id: "cotacao_internacional", label: "Envios internacionais: abrir o pedido de cotação já preenchido", tools: ["preparar_cotacao_internacional"] },
   { id: "criar_envio", label: "Preparar envios pelo chat (o cliente confirma e emite)", tools: ["preparar_envio"] },
 ] as const
 export type LinkoCapability = (typeof LINKO_CAPABILITIES)[number]["id"]

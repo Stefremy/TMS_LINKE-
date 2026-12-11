@@ -128,6 +128,21 @@ export function shipmentPrefillFromParams(params: Pick<URLSearchParams, "get">):
   }
 }
 
+/** Reads the international air quotation link (Linko's card): destination, weight, volumes and box size. PT/ES are not international. */
+export function quotationPrefillFromParams(params: Pick<URLSearchParams, "get">) {
+  const get = (key: string) => params.get(key)?.trim() || ""
+  const num = (key: string, max: number) => { const n = Number.parseFloat(get(key)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : undefined }
+  const country = get("dest_country").toUpperCase(), volumes = num("dest_volumes", 1000)
+  const values = {
+    ...(/^[A-Z]{2}$/.test(country) && country !== "PT" && country !== "ES" ? { recipientCountry: country } : {}),
+    ...(get("dest_postal") ? { recipientPostal: get("dest_postal").slice(0, 20) } : {}), ...(get("dest_city") ? { recipientCity: get("dest_city").slice(0, 100) } : {}),
+    ...(num("dest_weight", 2000) ? { weightKg: num("dest_weight", 2000) } : {}), ...(volumes ? { volumesCount: Math.floor(volumes) || 1 } : {}),
+    ...(num("dest_length", 500) ? { lengthCm: num("dest_length", 500) } : {}), ...(num("dest_width", 300) ? { widthCm: num("dest_width", 300) } : {}),
+    ...(num("dest_height", 300) ? { heightCm: num("dest_height", 300) } : {}),
+  }
+  return Object.keys(values).length ? values : undefined
+}
+
 function fold(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 }
