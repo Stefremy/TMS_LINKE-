@@ -392,3 +392,19 @@ test('Linko reads entrada_rede and recolhido as Em Trânsito, like the portal, a
     assert.equal(JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'consultar_envio', { codigo: 'LTK1234567' })).estado, label, status)
   }
 })
+
+test('Linko cancellation only shows a card for the client\'s own open shipment and writes nothing', async () => {
+  const ship = status => database(state => has(state, 'eq', 'client_id', CLIENT) && has(state, 'eq', 'tracking_number', 'LTK1234567') ? { data: { ...SHIP, status } } : { data: null })
+  let card = null
+  const db = ship('em_transito')
+  const shown = JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'pedir_anulacao', { codigo: 'ltk1234567', motivo: 'Cliente desistiu' }, c => { card = c }))
+  assert.equal(shown.cartao_mostrado, true); assert.equal(card.kind, 'anulacao')
+  assert.deepEqual(card.cancel, { guia: 'LTK1234567', codigoTransportadora: 'DA123456789PT', destinatario: 'Maria Silva', estado: 'Em Trânsito', motivo: 'Cliente desistiu' })
+  assert.ok(db.calls.every(c => c.op === 'select' && has(c, 'eq', 'client_id', CLIENT)))
+  card = null
+  const delivered = JSON.parse(await tools.runLinkoTool(ship('entregue'), { tenant: T, client: CLIENT }, 'pedir_anulacao', { codigo: 'LTK1234567' }, c => { card = c }))
+  assert.equal(delivered.cartao_mostrado, false); assert.equal(card, null)
+  const foreign = JSON.parse(await tools.runLinkoTool(ship('em_transito'), { tenant: T, client: OTHER_CLIENT }, 'pedir_anulacao', { codigo: 'LTK1234567' }, c => { card = c }))
+  assert.equal(foreign.encontrado, false); assert.equal(card, null)
+  assert.equal(JSON.parse(await tools.runLinkoTool(db, { tenant: T, client: CLIENT }, 'pedir_anulacao', { codigo: "x' or 1=1" })).cartao_mostrado, false)
+})

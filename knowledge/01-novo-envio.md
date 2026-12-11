@@ -21,6 +21,21 @@ Atualizado: 2026-12-10
 
 ## Peso volumétrico
 O preço usa o **peso faturável**, que é o maior entre o **peso real** e o **peso volumétrico** (calculado a partir das dimensões). O resumo do envio mostra os três valores.
+- Fórmula: comprimento × largura × altura (em cm) ÷ fator de conversão.
+- Fator de conversão: **6000** no transporte terrestre e aéreo, **3000** no marítimo.
+- Exemplo: uma caixa de 60 × 40 × 40 cm em terrestre pesa 96 000 ÷ 6000 = **16 kg** volumétricos; se o peso real for 5 kg, conta 16 kg.
+- Na maioria das encomendas conta o peso real; o volumétrico só pesa em caixas grandes e leves.
+
+## Peso e medidas máximas por volume
+Cada volume (cada caixa, contada em separado) deve respeitar:
+- Peso máximo: **40 kg**.
+- Lado maior: no máximo **150 cm**.
+- Soma dos três lados (C + L + A): no máximo **240 cm**.
+
+Se um volume passar qualquer destes limites, é cobrada uma **taxa adicional de 67,90 € + IVA por volume** excedente. O formulário aceita valores maiores (ver Limites do formulário), mas a taxa aplica-se na mesma.
+
+## Dados declarados
+O peso, as medidas e o tipo de mercadoria são da responsabilidade de quem envia. Se estiverem errados, o envio é cobrado pelo peso e medidas reais (incluindo o peso volumétrico e as taxas de excesso). Em caso de dúvida sobre como medir, a equipa Linke ajuda.
 
 ## Limites do formulário
 - Até 1000 volumes por envio; peso total até 2000 kg; peso por volume até 1000 kg.

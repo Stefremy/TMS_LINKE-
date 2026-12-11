@@ -8,6 +8,7 @@ import { useClientScope } from './ClientScope'
 import { LinkoShipmentCard, type LinkoCardDone } from './LinkoShipmentCard'
 import { LinkoPickupCard } from './LinkoPickupCard'
 import { LinkoQuoteCard } from './LinkoQuoteCard'
+import { LinkoCancelCard } from './LinkoCancelCard'
 import type { LinkoCard } from '@/lib/assistant/tools'
 
 type Mood = 'awake' | 'falling' | 'asleep' | 'waking' | 'party'
@@ -402,7 +403,9 @@ export function LinkoAssistant() {
             {messages.map((m, i) => (
               <div key={i} className={m.role === 'user' ? 'flex justify-end' : ''}>
                 <Bubble role={m.role}>{m.pending && !m.text ? <Typing /> : m.role === 'assistant' ? <RichText text={m.text} /> : m.text}</Bubble>
-                {m.card && (m.card.kind === 'internacional' ? <LinkoQuoteCard quote={m.card.quote} /> : m.card.kind === 'recolha'
+                {m.card && (m.card.kind === 'internacional' ? <LinkoQuoteCard quote={m.card.quote} /> : m.card.kind === 'anulacao'
+                  ? <LinkoCancelCard cancel={m.card.cancel} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />
+                  : m.card.kind === 'recolha'
                   ? <LinkoPickupCard pickup={m.card.pickup} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />
                   : <LinkoShipmentCard card={m.card} done={m.done} onDone={done => setMessages(list => list.map((x, j) => j === i ? { ...x, done } : x))} />)}
                 {m.role === 'assistant' && m.id && !m.pending && (

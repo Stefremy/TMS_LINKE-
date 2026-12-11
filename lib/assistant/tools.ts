@@ -17,6 +17,8 @@ import { lookupPostalCode } from "@/lib/services/geo/postal-code.service"
 import { getCttPickupCutoff } from "@/lib/ctt-pickup-cutoff"
 import { canInvoiceShipment } from "@/lib/billing/shipment-eligibility"
 import { checkAddress } from "./address-check"
+import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
+import { storeCod, storeCustomers, storeRhythm, storeZones, type StoreRow } from "./store-insights"
 import { addDays, holidayOn, lisbonDay, shortDay, upcomingHolidays, weekday } from "./calendar"
 
 /**
@@ -96,6 +98,14 @@ export const LINKO_TOOLS = [
     }, required: ["pais"] },
   },
   {
+    name: "pedir_anulacao",
+    description: "O cliente quer anular (cancelar) um envio deste cliente. Tu não anulas nada: mostra um cartão com o envio e o motivo, e só o cliente, depois de conferir, carrega em «Enviar pedido de anulação», que chega à equipa Linke em Pedidos de apoio.",
+    input_schema: { type: "object", properties: {
+      codigo: { type: "string", description: "Número da guia ou código de rastreio do envio a anular" },
+      motivo: { type: "string", description: "Motivo que o cliente indicou (opcional, máx. 300 caracteres)" },
+    }, required: ["codigo"] },
+  },
+  {
     name: "consultar_recolhas",
     description: "Pedidos de recolha deste cliente (mais recentes primeiro): dia e período, estado, transportadora e referência.",
     input_schema: { type: "object", properties: { limite: { type: "integer", minimum: 1, maximum: 10 } } },
@@ -104,6 +114,14 @@ export const LINKO_TOOLS = [
     name: "resumo_gastos",
     description: "Resumo dos gastos deste cliente em envios num período: número de envios, total e média por envio (sem IVA, como no Painel), por zona (Continente, Madeira, Açores, Espanha, outros países), os distritos com envio mais caro em média, devoluções e envios em incidência.",
     input_schema: { type: "object", properties: { periodo: { type: "string", enum: ["este_mes", "mes_passado", "ultimos_30_dias", "este_ano"], description: "este_mes se o cliente não disser" } } },
+  },
+  {
+    name: "analisar_loja",
+    description: "Análise da loja deste cliente com os envios dele (só leitura). tema: «clientes» (melhores clientes, quem repete compra, quem devolve mais), «zonas» (distritos/países com mais envios, onde está a crescer, onde há mais devoluções e incidências), «ritmo» (este período vs. o anterior: envios, gastos sem IVA e devoluções; dia da semana com mais envios) ou «cobrancas» (total à cobrança por mês e taxa de cobranças devolvidas).",
+    input_schema: { type: "object", properties: {
+      tema: { type: "string", enum: ["clientes", "zonas", "ritmo", "cobrancas"] },
+      periodo: { type: "string", enum: ["este_mes", "mes_passado", "ultimos_30_dias", "ultimos_3_meses", "este_ano", "ultimos_12_meses"], description: "este_mes se o cliente não disser; ultimos_3_meses para clientes e zonas se não disser" },
+    }, required: ["tema"] },
   },
   {
     name: "consultar_prazos",
@@ -119,7 +137,7 @@ export const LINKO_TOOLS = [
   },
 ]
 
-type SpendRow = { status: string | null; sell_price: number | string | null; recipient_country: string | null; recipient_postal: string | null; recipient_zip4: string | null; created_at: string }
+type SpendRow = { status: string | null; sell_price?: number | string | null; recipient_country?: string | null; recipient_postal?: string | null; recipient_zip4?: string | null; created_at: string }
 
 /** Inclusive Lisbon-day range for a resumo_gastos period. */
 export function spendingRange(period: unknown, today: string): { from: string; to: string; label: string } {
@@ -129,8 +147,24 @@ export function spendingRange(period: unknown, today: string): { from: string; t
     return { from: start, to: addDays(`${y}-${String(m).padStart(2, "0")}-01`, -1), label: "mês passado" }
   }
   if (period === "ultimos_30_dias") return { from: addDays(today, -29), to: today, label: "últimos 30 dias" }
+  if (period === "ultimos_3_meses") return { from: addDays(today, -89), to: today, label: "últimos 3 meses" }
+  if (period === "ultimos_12_meses") return { from: addDays(today, -364), to: today, label: "últimos 12 meses" }
   if (period === "este_ano") return { from: `${y}-01-01`, to: today, label: `ano de ${y}` }
   return { from: `${today.slice(0, 7)}-01`, to: today, label: "este mês" }
+}
+
+/** The period to compare with: the same days of the month before (este_mes), the month before, the same span last year (este_ano), or the same length just before. */
+export function previousRange(period: unknown, range: { from: string; to: string }): { from: string; to: string } {
+  const monthBefore = (day: string) => { const y = Number(day.slice(0, 4)), m = Number(day.slice(5, 7)); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}` }
+  const lastDay = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10)
+  if (!period || period === "este_mes") {
+    const ym = monthBefore(range.from), end = lastDay(ym), to = `${ym}-${range.to.slice(8, 10)}`
+    return { from: `${ym}-01`, to: to > end ? end : to }
+  }
+  if (period === "mes_passado") { const ym = monthBefore(range.from); return { from: `${ym}-01`, to: lastDay(ym) } }
+  if (period === "este_ano") { const y = Number(range.from.slice(0, 4)) - 1; return { from: `${y}-01-01`, to: `${y}${range.to.slice(4)}` } }
+  const days = Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000) + 1
+  return { from: addDays(range.from, -days), to: addDays(range.from, -1) }
 }
 
 /** Zone of a destination, the way clients think about prices. */
@@ -211,7 +245,11 @@ export type LinkoDraft = { recipientName: string; recipientAddress: string; reci
 export type LinkoPickupDraft = { date: string; carrier: "ctt_expresso" | "correos_express"; volumes: number; weightKg: number; heaviestWeightKg: number; notes: string }
 /** International air quotation: only opens the request form prefilled; the client completes and sends it there. */
 export type LinkoQuoteDraft = { country: string; weightKg: number; volumes: number; lengthCm: number; widthCm: number; heightCm: number; postal: string; city: string }
-export type LinkoCard = { kind: "envio" | "preco"; draft: LinkoDraft } | { kind: "recolha"; pickup: LinkoPickupDraft } | { kind: "internacional"; quote: LinkoQuoteDraft }
+/** Cancellation request: always a support request the team handles; Linko never cancels anything. */
+export type LinkoCancelDraft = { guia: string; codigoTransportadora: string; destinatario: string; estado: string; motivo: string }
+export type LinkoCard = { kind: "envio" | "preco"; draft: LinkoDraft } | { kind: "recolha"; pickup: LinkoPickupDraft } | { kind: "internacional"; quote: LinkoQuoteDraft } | { kind: "anulacao"; cancel: LinkoCancelDraft }
+/** States where there is nothing left to cancel. */
+const FINAL_STATES = ["Entregue", "Entregue (PUDO)", "Devolvido", "Anulado"]
 
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : ""
 const PHONE = /^\+?[\d\s().-]{7,22}$/ // the shipment form's phone rule
@@ -291,6 +329,29 @@ export function linkoQuote(args: Record<string, unknown>): { card?: LinkoCard; m
   return missing.length ? { missing } : { missing, card: { kind: "internacional", quote } }
 }
 
+const STORE_MAX_ROWS = 5000
+/**
+ * The client's shipments created in a Lisbon-day range, newest first, at most STORE_MAX_ROWS.
+ * Country and COD live in the shipment snapshots, not in the shipments table: `snapshots` loads them.
+ */
+async function loadStoreShipments(db: SupabaseClient, scope: LinkoToolScope, range: { from: string; to: string }, snapshots: boolean) {
+  // A day of margin each side for the Lisbon/UTC offset; the exact Lisbon day is checked below.
+  const from = `${addDays(range.from, -1)}T00:00:00Z`, to = `${addDays(range.to, 1)}T23:59:59Z`
+  const rows: (StoreRow & { client_id: string })[] = []
+  for (let page = 0; page <= STORE_MAX_ROWS / 1000; page++) {
+    const { data, error } = await db.from("shipments").select("id, client_id, status, sell_price, recipient_name, recipient_phone, recipient_email, recipient_zip4, carrier_code, created_at")
+      .eq("tenant_id", scope.tenant).eq("client_id", scope.client).gte("created_at", from).lte("created_at", to)
+      .order("created_at", { ascending: false }).range(page * 1000, page * 1000 + 999)
+    if (error) throw new Error("store shipments lookup failed")
+    rows.push(...((data || []) as (StoreRow & { client_id: string })[]))
+    if (!data || data.length < 1000) break
+  }
+  const inRange = rows.filter(r => { const d = lisbonDay(new Date(r.created_at)); return r.client_id === scope.client && d >= range.from && d <= range.to })
+  const kept = inRange.slice(0, STORE_MAX_ROWS)
+  if (snapshots && kept.length) await attachCodFromSnapshots(db, scope.tenant, kept)
+  return { rows: kept, capped: inRange.length > STORE_MAX_ROWS }
+}
+
 /** Runs one tool call and returns its result as compact JSON text for the model. `onCard` receives a card to show under the answer. */
 export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, name: string, input: unknown, onCard?: (card: LinkoCard) => void, options: LinkoToolOptions = {}): Promise<string> {
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
@@ -317,6 +378,16 @@ export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, na
     if (!card) return JSON.stringify({ cartao_mostrado: false, hoje: day(pickupRequestToday()), faltam: missing, nota: "Pede ao cliente só o que falta, numa frase. Não inventes." })
     onCard?.(card)
     return JSON.stringify({ cartao_mostrado: true, nota: "O cartão com os dados e a morada de recolha aparece por baixo da tua resposta. Diz numa frase curta para conferir e carregar em «Enviar pedido à Linke». O dia e o período são preferências que a equipa confirma com a transportadora. Não digas que a recolha já foi pedida." })
+  }
+  if (name === "pedir_anulacao") {
+    const code = String(args.codigo || "").replace(/\s+/g, "").toUpperCase()
+    if (!/^[A-Z0-9-]{4,40}$/.test(code)) return JSON.stringify({ cartao_mostrado: false, faltam: ["número da guia do envio a anular"], nota: "Pede ao cliente o número da guia (ex.: LTK1234567). Se não souber, usa listar_envios." })
+    const shipment = await shipmentByCode(db, scope, code)
+    if (!shipment) return JSON.stringify({ cartao_mostrado: false, encontrado: false, nota: "Nenhum envio deste cliente com esse código. Pede para confirmar o número." })
+    const info = summary(shipment)
+    if (FINAL_STATES.includes(info.estado)) return JSON.stringify({ cartao_mostrado: false, estado: info.estado, nota: `O envio está «${info.estado}»: já não há nada para anular. Explica isso numa frase; se houver um problema, sugere um pedido de apoio.` })
+    onCard?.({ kind: "anulacao", cancel: { guia: info.guia || code, codigoTransportadora: info.codigo_transportadora || "", destinatario: info.destinatario || "", estado: info.estado, motivo: text(args.motivo, 300) } })
+    return JSON.stringify({ cartao_mostrado: true, estado: info.estado, nota: "O cartão aparece por baixo da tua resposta. Diz numa frase curta para conferir o envio e carregar em «Enviar pedido de anulação». A equipa Linke trata da anulação com a transportadora; se o envio já tiver sido recolhido, pode não ser possível. Não digas que o envio foi anulado." })
   }
   if (name === "consultar_envio") {
     const code = String(args.codigo || "").replace(/\s+/g, "").toUpperCase()
@@ -347,7 +418,7 @@ export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, na
       envios_por_fase: COD_STAGES.map(s => ({ fase: s.label, explicacao: s.hint, envios: stages.filter(x => x === s.id).length })).filter(s => s.envios),
       ultimos_pedidos: page.payout.history.slice(-5).reverse().map(r => ({ pedido_em: day(r.createdAt), valor: euros(r.amountCents), envios: r.shipmentIds.length,
         estado: r.state === "paid" ? "Pago" : r.state === "review" ? "Em revisão" : "Solicitado, a aguardar transferência", pago_em: day(r.paidAt) })),
-      nota: "Não há data fixa de reembolso: o cliente pede os valores disponíveis em Reembolsos e a Linke transfere depois.",
+      nota: "O cliente pede os valores disponíveis em Reembolsos; a Linke transfere até 5 dias úteis depois de a transportadora lhe pagar (ver condições gerais).",
     })
   }
   if (name === "consultar_faturas") {
@@ -400,22 +471,44 @@ export async function runLinkoTool(db: SupabaseClient, scope: LinkoToolScope, na
   }
   if (name === "resumo_gastos") {
     const today = lisbonDay(options.now ?? new Date()), range = spendingRange(args.periodo, today)
-    // A day of margin each side for the Lisbon/UTC offset; the exact Lisbon day is checked below.
-    const from = `${addDays(range.from, -1)}T00:00:00Z`, to = `${addDays(range.to, 1)}T23:59:59Z`
-    const rows: SpendRow[] = []
-    for (let page = 0; page < 50; page++) {
-      const { data, error } = await db.from("shipments").select("status, sell_price, recipient_country, recipient_postal, recipient_zip4, created_at")
-        .eq("tenant_id", scope.tenant).eq("client_id", scope.client).gte("created_at", from).lte("created_at", to)
-        .order("created_at", { ascending: true }).range(page * 1000, page * 1000 + 999)
-      if (error) throw new Error("spending lookup failed")
-      rows.push(...((data || []) as SpendRow[]))
-      if (!data || data.length < 1000) break
-    }
-    const inRange = rows.filter(r => { const d = lisbonDay(new Date(r.created_at)); return d >= range.from && d <= range.to })
+    const { rows } = await loadStoreShipments(db, scope, range, true)
     const districts = new Map<string, string | undefined>()
     const district = (zip4: string) => { if (!districts.has(zip4)) districts.set(zip4, lookupPostalCode(zip4, "PT")?.district || undefined); return districts.get(zip4) }
-    return JSON.stringify({ periodo: `${range.label} (${shortDay(range.from)} a ${shortDay(range.to)})`, ...summarizeSpending(inRange, district),
+    return JSON.stringify({ periodo: `${range.label} (${shortDay(range.from)} a ${shortDay(range.to)})`, ...summarizeSpending(rows, district),
       nota: "Valores dos envios sem IVA, como no Painel (rascunhos e anulados não contam). Não incluem cobranças. Para o valor faturado, ver consultar_faturas." })
+  }
+  if (name === "analisar_loja") {
+    const tema = ["clientes", "zonas", "ritmo", "cobrancas"].includes(String(args.tema)) ? String(args.tema) : ""
+    if (!tema) return JSON.stringify({ erro: "Indica o tema: clientes, zonas, ritmo ou cobrancas." })
+    const today = lisbonDay(options.now ?? new Date())
+    const periodo = args.periodo || (tema === "clientes" || tema === "zonas" ? "ultimos_3_meses" : "este_mes")
+    const range = spendingRange(periodo, today), label = `${range.label} (${shortDay(range.from)} a ${shortDay(range.to)})`
+    const dayOf = (r: StoreRow) => lisbonDay(new Date(r.created_at))
+    const nota = "Só envios desta loja; rascunhos e anulados não contam. Fala dos destinatários pelo nome, nunca mostres telefones nem emails."
+    const current = await loadStoreShipments(db, scope, range, tema !== "ritmo")
+    const aviso = current.capped ? `Só foram analisados os ${STORE_MAX_ROWS} envios mais recentes do período.` : undefined
+    if (tema === "cobrancas") return JSON.stringify({ periodo: label, ...storeCod(current.rows, dayOf), aviso,
+      nota: `${nota} Devolvidas = envios à cobrança que voltaram sem serem pagos. Os envios ainda a caminho não contam como entregues nem devolvidos.` })
+    if (tema === "clientes") {
+      const before = await loadStoreShipments(db, scope, { from: addDays(range.from, -365), to: addDays(range.from, -1) }, false)
+      return JSON.stringify({ periodo: label, ...storeCustomers(current.rows, before.rows), aviso,
+        nota: `${nota} O mesmo cliente é reconhecido pelo telefone, depois pelo email e só por fim pelo nome. «ja_tinham_comprado_antes» olha para os 12 meses antes do período.` })
+    }
+    const prev = previousRange(periodo, range), previous = await loadStoreShipments(db, scope, prev, tema === "zonas")
+    const comparado_com = `${shortDay(prev.from)} a ${shortDay(prev.to)}`
+    if (tema === "ritmo") return JSON.stringify({ periodo: label, comparado_com, ...storeRhythm(current.rows, previous.rows, dayOf), aviso,
+      nota: `${nota} Gastos sem IVA, como no Painel.` })
+    const districts = new Map<string, string>()
+    const placeOf = (r: StoreRow) => {
+      const country = String(r.recipient_country || "PT").toUpperCase()
+      if (country === "ES") return "Espanha"
+      if (country !== "PT") return country
+      const zip4 = String(r.recipient_zip4 || "").replace(/\D/g, "").slice(0, 4)
+      if (!districts.has(zip4)) districts.set(zip4, (zip4 && lookupPostalCode(zip4, "PT")?.district) || "Portugal (código postal desconhecido)")
+      return districts.get(zip4)!
+    }
+    return JSON.stringify({ periodo: label, comparado_com, ...storeZones(current.rows, previous.rows, placeOf), aviso,
+      nota: `${nota} Percentagens sobre os envios de cada zona; «mais_devolucoes_ou_incidencias» só considera zonas com 5 ou mais envios.` })
   }
   return JSON.stringify({ erro: "Ferramenta desconhecida." })
 }
