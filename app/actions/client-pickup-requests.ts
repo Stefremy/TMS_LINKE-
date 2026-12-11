@@ -171,6 +171,12 @@ export async function completeClientPickupRequestAction(id: string, reference: s
 }
 
 /** Claim once before calling the existing staff-only carrier booking flow. */
+/** One pending request, to open the schedule form already filled (link from a Linko Ops card). */
+export async function getClientPickupRequestAction(id: string) {
+  const ctx = await requireEmployee(PICKUP_REQUEST_PERMISSION)
+  try { return { success: true as const, request: publicRequest(await readRequest(createAdminClient(), ctx, id)) } } catch (error) { return failure(error) }
+}
+
 export async function scheduleClientPickupRequestAction(id: string, input: Parameters<typeof scheduleCttPickupAction>[0]) {
   const ctx = await requireEmployee(PICKUP_REQUEST_PERMISSION)
   try {

@@ -292,7 +292,7 @@ test('the client list keeps the new editor mounted after the first save and rese
  let cursor=0;const slots=[]
  const jsx=(type,props,key)=>({type,props:props||{},key})
  function Modal(){}
- const React={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useMemo:fn=>fn(),useRef:initial=>({current:initial})}
+ const React={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useMemo:fn=>fn(),useEffect(){},useRef:initial=>({current:initial})}
  const load=createLoader({react:React,'react/jsx-runtime':{jsx,jsxs:jsx},'lucide-react':new Proxy({},{get:(_,p)=>p}),
   'next/navigation':{useRouter:()=>({refresh(){}})},'@/components/ui/button':{Button:'button'},
   '@/app/actions/clientes':{},'./ClienteModal':{ClienteModal:Modal},'./ClientAuthModal':{ClientAuthModal:()=>null}})

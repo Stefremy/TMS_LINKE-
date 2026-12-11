@@ -7,6 +7,7 @@ import { NotificationBell } from "./components/NotificationBell"
 import { SupportHeadset } from "./components/SupportHeadset"
 import { OpsLiveToasts } from "./components/OpsLiveToasts"
 import { OpsClientChatBubble } from "./components/OpsClientChat"
+import { LinkoOps } from "./components/LinkoOps"
 import { Toaster } from "@/components/ui/toaster"
 import { TrackingQuickBar } from "./components/TrackingQuickBar"
 import { OpsPageSurface } from "./components/OpsPageSurface"
@@ -45,6 +46,8 @@ export default async function OpsLayout({
       {user?.id && <OpsLiveToasts viewerId={user.id} />}
       <Toaster />
       {canSendClientMessages(authContext) && <OpsClientChatBubble />}
+      {/* Shows only when the server allows this user (Ops › Configurações › Linko). */}
+      {user?.id && <LinkoOps userId={user.id} />}
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">

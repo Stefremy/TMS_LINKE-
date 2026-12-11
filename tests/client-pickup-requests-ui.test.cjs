@@ -140,7 +140,7 @@ test('the Envios pickup modal sends the primary pickup address and contact in th
 
 test('Ops prefills new bookings from the profile and uses the submitted contact for client requests', async t => {
   const slots = []; let cursor = 0; const calls = []
-  const react = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value }] }, useRef(initial) { const i = cursor++; return slots[i] ||= { current: initial } }, useMemo: compute => compute() }
+  const react = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value }] }, useRef(initial) { const i = cursor++; return slots[i] ||= { current: initial } }, useMemo: compute => compute(), useEffect() {} }
   const jsx = (type, props) => ({ type, props: props || {} })
   const isolated = createLoader({ ...mocks, react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
     '@/app/actions/ctt': { scheduleCttPickupAction: () => { throw Error('Client requests must use guarded scheduling') } },

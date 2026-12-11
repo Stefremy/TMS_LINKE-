@@ -26,6 +26,15 @@ Configurar `CTT_WEBHOOK_SECRET` com um valor aleatório forte no ambiente de pro
 
 `npm run test:security` executa testes isolados de autorização de PDFs financeiros e tarifação de envios, sem chamadas às integrações reais. Ver [alterações de segurança de 13-10-2026](docs/SECURITY_HARDENING_2026-10-13.md) para impacto, verificações antes do deploy e trabalho restante.
 
+## Linko Ops (assistente interno da equipa)
+
+Assistente só de leitura no painel `/ops`, através de `/api/ops/assistente`. Nesta versão, só administradores.
+
+- **Ativar:** aplicar a migração `20261211150000_linko_ops.sql`; definir `ANTHROPIC_API_KEY_OPS` no Vercel (opcional: sem ela usa `ANTHROPIC_API_KEY`); ligar em Ops › Configurações › Linko › Linko Ops.
+- **O que sabe:** `knowledge/ops/*.md` (nunca lido pelo Linko dos clientes) e as ferramentas em `lib/assistant/ops-tools.ts`. «Consultar dados» só lê as tabelas e colunas de `lib/assistant/ops-data.ts`, sempre com o `tenant_id` do utilizador e sem colunas secretas.
+- **Registo:** cada chamada de ferramenta fica no `audit_log` (`ops_linko_tool`); conversas em `ops_assistant_conversations` e `ops_assistant_messages`.
+- **Resumo diário:** `/api/cron/linko-ops-summary`, dias úteis às 9:00 (Lisboa), no canal geral do chat da equipa, só se ligado nas definições.
+
 ## Linko (assistente virtual da Área do Cliente)
 
 O Linko responde a dúvidas dos clientes sobre o TMS com o Claude (modelo `claude-haiku-5-5`), através de `/api/assistente`.

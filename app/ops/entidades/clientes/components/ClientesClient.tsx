@@ -51,6 +51,12 @@ export function ClientesClient({ initialClientes, initialServicosLinke = [], can
   const [clientes, setClientes] = React.useState<Cliente[]>(initialClientes || [])
   const [servicosLinke, setServicosLinke] = React.useState<ServicoLinke[]>(initialServicosLinke || [])
   const [searchQuery, setSearchQuery] = React.useState("")
+  // ?q=… (links from Linko Ops): start with the list filtered to that client.
+  React.useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q")
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the link once after mount
+    if (q) setSearchQuery(q.slice(0, 80))
+  }, [])
   const [categoryFilter, setCategoryFilter] = React.useState("Todos")
   const [statusFilter, setStatusFilter] = React.useState("Todos")
   const [serviceCountFilter, setServiceCountFilter] = React.useState("all")
