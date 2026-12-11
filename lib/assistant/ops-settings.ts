@@ -19,6 +19,7 @@ export const LINKO_OPS_TOOLS = [
   { id: "calendario", label: "Calendário da equipa (eventos e feriados)", permission: null },
   { id: "saude_clientes", label: "Saúde dos clientes (semáforo, quem ligar)", permission: PERMISSIONS.reports },
   { id: "margem_transportadoras", label: "Margem por transportadora e zona", permission: PERMISSIONS.reports },
+  { id: "controlo_custos", label: "Controlo de custos (abaixo do custo, sem custo, fora da tabela)", permission: PERMISSIONS.reports },
   { id: "preparar_email_cobranca", label: "Preparar email de cobrança (a equipa revê e envia)", permission: PERMISSIONS.finance },
   { id: "preparar_recolha", label: "Preparar agendamento de recolhas (abre o formulário preenchido)", permission: PERMISSIONS.pickups },
   { id: "preparar_incidencia", label: "Preparar marcação de envios parados como Incidência (a equipa confirma)", permission: PERMISSIONS.shipments },
@@ -36,7 +37,7 @@ export type LinkoOpsSettings = {
   tools: Record<LinkoOpsToolId, boolean>
   overdueNotice: boolean
   /** Daily summary at 9:00 in the team chat. Email is not sent until the team approves it. */
-  dailySummary: { enabled: boolean; channel: "chat" | "email"; senderId: string | null }
+  dailySummary: { enabled: boolean; channel: "chat" | "email"; senderId: string | null; /** Monday 9:00 weekly summary for management, same channel. */ weekly: boolean }
   updatedAt?: string
   updatedBy?: string
 }
@@ -66,6 +67,7 @@ export function normalizeLinkoOpsSettings(input: unknown): LinkoOpsSettings {
       enabled: summary.enabled === true,
       channel: summary.channel === "email" ? "email" : "chat",
       senderId: typeof summary.senderId === "string" && UUID.test(summary.senderId) ? summary.senderId : null,
+      weekly: summary.weekly === true,
     },
     ...(typeof raw.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
     ...(typeof raw.updatedBy === "string" ? { updatedBy: raw.updatedBy } : {}),
@@ -81,7 +83,7 @@ export async function readLinkoOpsSettings(db: SupabaseClient, tenant: string): 
 export async function saveLinkoOpsSettings(db: SupabaseClient, tenant: string, input: unknown, userId: string): Promise<LinkoOpsSettings> {
   const next = normalizeLinkoOpsSettings(input)
   // Whoever switches the daily summary on is the sender shown in the team chat.
-  if (next.dailySummary.enabled && !next.dailySummary.senderId) next.dailySummary.senderId = userId
+  if ((next.dailySummary.enabled || next.dailySummary.weekly) && !next.dailySummary.senderId) next.dailySummary.senderId = userId
   const settings = { ...next, updatedAt: new Date().toISOString(), updatedBy: userId }
   const { error } = await db.from("audit_log").upsert({ id: settingsId(tenant), tenant_id: tenant, action: ACTION, details: settings }, { onConflict: "id" })
   if (error) throw new Error("Não foi possível guardar as definições do Linko Ops.")

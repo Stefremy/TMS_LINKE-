@@ -79,3 +79,25 @@ export function carrierMargins(rows: InsightRow[], zoneOf: (r: InsightRow) => st
     envios_sem_custo_registado: semCusto,
   }
 }
+
+/** What the shipment's frozen tariff (weight_pricing_basis) says it should cost; null = no tariff recorded. */
+export type TariffCheck = { manual: boolean; expectedCents: number | null }
+
+/**
+ * Cost control over billable shipments: sold below carrier cost, no cost recorded, price changed by hand,
+ * and price different from the tariff frozen when the shipment was created. Cents, without VAT.
+ */
+export function costControl<R extends InsightRow>(rows: R[], tariff: Map<string, TariffCheck>) {
+  const belowCost: { row: R; lossCents: number }[] = [], noCost: R[] = [], manual: R[] = [], offTariff: { row: R; expectedCents: number }[] = []
+  let noTariff = 0
+  for (const r of rows) {
+    if (!canInvoiceShipment(r)) continue
+    const sell = cents(r.sell_price), buy = cents(r.buy_price), t = tariff.get(r.id)
+    if (!buy) noCost.push(r)
+    else if (sell < buy) belowCost.push({ row: r, lossCents: buy - sell })
+    if (t?.manual) manual.push(r)
+    else if (t && t.expectedCents === null) noTariff++
+    else if (t && t.expectedCents !== sell) offTariff.push({ row: r, expectedCents: t.expectedCents! })
+  }
+  return { belowCost: belowCost.sort((a, b) => b.lossCents - a.lossCents), lossCents: belowCost.reduce((s, b) => s + b.lossCents, 0), noCost, manual, offTariff, noTariff }
+}

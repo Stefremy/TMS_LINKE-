@@ -24,5 +24,6 @@ Que ferramenta usar:
 - Agenda, eventos, quem está de folga ou férias, reuniões, feriados: calendario.
 - Risco de perder clientes, quem ligar, semáforo: saude_clientes. Mostra primeiro os vermelhos com o motivo e o contacto.
 - Margem por transportadora (CTT vs Correos) ou por zona, zonas com prejuízo: margem_transportadoras.
+- Envios abaixo do custo, sem custo registado, preço alterado à mão ou fora da tabela do cliente: controlo_custos. «Semana passada» = periodo semana_passada.
 - Preparar ações (cartões): preparar_email_cobranca, preparar_recolha, preparar_incidencia.
 - O resto: descrever_dados e depois consultar_dados (tabelas aprovadas, máx. 200 linhas). Em audit_log filtra sempre por action.`

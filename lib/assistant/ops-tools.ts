@@ -7,7 +7,9 @@ import { canInvoiceShipment } from "@/lib/billing/shipment-eligibility"
 import { PICKUP_REQUEST_ACTION } from "@/lib/pickup-request-notifications"
 import { addDays, lisbonDay, upcomingHolidays, weekday } from "./calendar"
 import { spendingRange, previousRange } from "./tools"
-import { carrierMargins, clientHealth, type InsightRow, type OverdueByClient } from "./ops-insights"
+import { carrierMargins, clientHealth, costControl, type InsightRow, type OverdueByClient, type TariffCheck } from "./ops-insights"
+import { calculateShipmentPrice } from "@/lib/pricing/calculate-shipment-price"
+import type { WeightPricingBasis } from "@/lib/billing/carrier-weight-pricing"
 import { attachCodFromSnapshots } from "@/lib/services/reembolsos/client-cod-data"
 import { describeOpsData, OpsDataError, runOpsDataQuery, sanitizeValue } from "./ops-data"
 
@@ -31,7 +33,13 @@ export type OpsCard =
 export const OPS_REMINDER_ACTION = "linko_ops_overdue_reminder"
 const MAX_CARDS = 5
 
-const PERIODS = ["este_mes", "mes_passado", "ultimos_30_dias", "ultimos_3_meses", "este_ano", "ultimos_12_meses"]
+const PERIODS = ["este_mes", "mes_passado", "semana_passada", "ultimos_30_dias", "ultimos_3_meses", "este_ano", "ultimos_12_meses"]
+/** Like spendingRange, plus last week (Monday to Sunday); previousRange then gives the week before. */
+export function opsRange(periodo: string, today: string) {
+  if (periodo !== "semana_passada") return spendingRange(periodo, today)
+  const from = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7) - 7)
+  return { from, to: addDays(from, 6), label: "semana passada" }
+}
 export const OPS_TOOLS = [
   {
     name: "faturas_em_atraso",
@@ -91,6 +99,11 @@ export const OPS_TOOLS = [
   {
     name: "margem_transportadoras",
     description: "Faturado, custo e margem (sem IVA) por transportadora (CTT vs Correos) e por zona (Continente, Madeira, Açores, Espanha, outros), e as combinações com prejuízo.",
+    input_schema: { type: "object", properties: { periodo: { type: "string", enum: PERIODS, description: "este_mes se não for dito" } } },
+  },
+  {
+    name: "controlo_custos",
+    description: "Controlo de custos num período: envios vendidos abaixo do custo da transportadora (e a perda), envios sem custo registado, envios com preço alterado à mão e envios cujo preço não bate com a tabela do cliente usada quando foram criados.",
     input_schema: { type: "object", properties: { periodo: { type: "string", enum: PERIODS, description: "este_mes se não for dito" } } },
   },
   {
@@ -239,7 +252,9 @@ export function analyzeClients(rows: ShipRow[], previous: ShipRow[], names: Map<
   const line = (c: (typeof all)[number]) => ({ cliente: c.nome, link: opsLink.cliente(c.nome), envios: c.envios, periodo_anterior: c.antes, faturado_sem_iva: euros(c.sell), margem_sem_iva: euros(c.sellC - c.buy), margem_pct: pct(c.sellC - c.buy, c.sellC) })
   const active = all.filter(c => c.envios > 0)
   const totals = active.reduce((t, c) => ({ envios: t.envios + c.envios, sell: t.sell + c.sell, buy: t.buy + c.buy, sellC: t.sellC + c.sellC, semCusto: t.semCusto + c.semCusto }), { envios: 0, sell: 0, buy: 0, sellC: 0, semCusto: 0 })
+  const was = [...before.values()].reduce((t, g) => ({ envios: t.envios + g.envios, sell: t.sell + g.sell }), { envios: 0, sell: 0 })
   return {
+    periodo_anterior: { envios: was.envios, faturado_sem_iva: euros(was.sell), variacao_faturado: was.sell ? `${totals.sell >= was.sell ? "+" : "−"}${pct(Math.abs(totals.sell - was.sell), was.sell)}` : undefined },
     total: { clientes_ativos: active.length, envios: totals.envios, faturado_sem_iva: euros(totals.sell), custo_sem_iva: euros(totals.buy), margem_sem_iva: euros(totals.sellC - totals.buy), margem_pct: pct(totals.sellC - totals.buy, totals.sellC), envios_sem_custo_registado: totals.semCusto },
     mais_envios: [...active].sort((a, b) => b.envios - a.envios).slice(0, 10).map(line),
     cresceram: all.filter(c => c.envios > c.antes && c.envios >= 3).sort((a, b) => (b.envios - b.antes) - (a.envios - a.antes)).slice(0, 5).map(line),
@@ -452,7 +467,7 @@ export async function runOpsTool(db: SupabaseClient, scope: OpsToolScope, name: 
   }
   if (name === "margem_transportadoras") {
     const periodo = PERIODS.includes(String(args.periodo)) ? String(args.periodo) : "este_mes"
-    const range = spendingRange(periodo, today)
+    const range = opsRange(periodo, today)
     const all = await readShipments(db, scope.tenant, range.from, range.to)
     // shortcut: country comes from the shipment snapshots (5000 rows max); upgrade if a month ever has more.
     const rows = all.slice(0, 5000).map(r => ({ ...r, recipient_country: "" })) as (InsightRow & { recipient_country: string })[]
@@ -462,6 +477,42 @@ export async function runOpsTool(db: SupabaseClient, scope: OpsToolScope, name: 
     return JSON.stringify({ periodo: `${range.label} (${day(range.from)} a ${day(range.to)})`, ...carrierMargins(rows, zoneOf),
       aviso: all.length > 5000 ? `Analisados os 5000 envios mais recentes de ${all.length}.` : undefined,
       nota: "Valores sem IVA. Margem = preço ao cliente − custo da transportadora registado no envio. Envios sem custo registado ficam fora das contas." })
+  }
+  if (name === "controlo_custos") {
+    const periodo = PERIODS.includes(String(args.periodo)) ? String(args.periodo) : "este_mes"
+    const range = opsRange(periodo, today)
+    // shortcut: 5000 most recent shipments of the period (the tariff check reads one snapshot each); upgrade if a period ever has more.
+    const [all, names] = await Promise.all([readShipments(db, scope.tenant, range.from, range.to), namesOf()])
+    const rows = all.slice(0, 5000)
+    const tariff = new Map<string, TariffCheck>()
+    for (let i = 0; i < rows.length; i += 200) {
+      const ids = rows.slice(i, i + 200).map(r => r.id)
+      const { data, error } = await db.from("audit_log").select("shipment_id:details->>id, billing_weight_kg:details->billing_weight_kg, weight_kg:details->weight_kg, special:details->special_fees_amount, basis:details->weight_pricing_basis, manual:details->>manual_price_adjusted_at")
+        .eq("tenant_id", scope.tenant).eq("action", "shipment_data").in("details->>id", ids).order("created_at", { ascending: false }).order("id", { ascending: false })
+      if (error) throw new Error("shipment snapshots lookup failed")
+      for (const snap of (data || []) as { shipment_id: string; billing_weight_kg: unknown; weight_kg: unknown; special: unknown; basis: WeightPricingBasis | null; manual: string | null }[]) {
+        if (tariff.has(snap.shipment_id)) continue // newest snapshot only
+        let expectedCents: number | null = null
+        if (snap.basis?.service) try {
+          const kg = Math.max(Number(snap.billing_weight_kg ?? snap.weight_kg), snap.basis.volumetricWeightKg ?? 0)
+          expectedCents = cents(calculateShipmentPrice(kg, snap.basis.client, [snap.basis.service], snap.basis.country, snap.basis.postal, { requireConfiguredTariff: true }).sellPrice) + cents(snap.special)
+        } catch { expectedCents = null }
+        tariff.set(snap.shipment_id, { manual: Boolean(snap.manual), expectedCents })
+      }
+    }
+    const k = costControl(rows as (ShipRow & InsightRow)[], tariff)
+    const ship = (r: ShipRow) => ({ guia: r.tracking_number, link: opsLink.envio(r.tracking_number || r.carrier_tracking_number), cliente: r.client_id ? names.get(r.client_id) || "Cliente" : undefined,
+      transportadora: r.carrier_code === "correos" || r.carrier_code === "correos_express" ? "Correos Express" : "CTT Expresso", criado: day(r.created_at), preco_sem_iva: euros(cents(r.sell_price)), custo_sem_iva: cents(r.buy_price) ? euros(cents(r.buy_price)) : undefined })
+    return JSON.stringify({
+      periodo: `${range.label} (${day(range.from)} a ${day(range.to)})`, envios_analisados: rows.length,
+      abaixo_do_custo: { total: k.belowCost.length, perda_sem_iva: euros(k.lossCents), envios: k.belowCost.slice(0, 15).map(b => ({ ...ship(b.row), perda_sem_iva: euros(b.lossCents) })) },
+      sem_custo_registado: { total: k.noCost.length, envios: k.noCost.slice(0, 15).map(ship) },
+      preco_alterado_a_mao: { total: k.manual.length, envios: k.manual.slice(0, 15).map(ship) },
+      fora_da_tabela: { total: k.offTariff.length, envios: k.offTariff.slice(0, 15).map(o => ({ ...ship(o.row), preco_da_tabela_sem_iva: euros(o.expectedCents) })) },
+      sem_tabela_registada: k.noTariff,
+      aviso: all.length > 5000 ? `Analisados os 5000 envios mais recentes de ${all.length}.` : undefined,
+      nota: "Valores sem IVA. «Fora da tabela» compara o preço cobrado com a tabela do cliente gravada quando o envio foi criado (inclui taxas especiais). Envios antigos sem tabela gravada não são verificados.",
+    })
   }
   if (name === "preparar_email_cobranca") {
     const [billing, clients] = await Promise.all([deps.billing(), deps.clients()])
@@ -515,7 +566,7 @@ export async function runOpsTool(db: SupabaseClient, scope: OpsToolScope, name: 
   }
   if (name === "analise_clientes") {
     const periodo = PERIODS.includes(String(args.periodo)) ? String(args.periodo) : "este_mes"
-    const range = spendingRange(periodo, today), prev = previousRange(periodo, range)
+    const range = opsRange(periodo, today), prev = previousRange(periodo, range)
     const [rows, previous, names] = await Promise.all([readShipments(db, scope.tenant, range.from, range.to), readShipments(db, scope.tenant, prev.from, prev.to), namesOf()])
     return JSON.stringify({ periodo: `${range.label} (${day(range.from)} a ${day(range.to)})`, comparado_com: `${day(prev.from)} a ${day(prev.to)}`, ...analyzeClients(rows, previous, names),
       nota: "Valores sem IVA. Margem = preço ao cliente − custo da transportadora (sell_price − buy_price), só com envios que têm custo registado; rascunhos e anulados não contam." })

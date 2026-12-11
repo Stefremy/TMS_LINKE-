@@ -93,8 +93,12 @@ export function LinkoOpsSettingsPanel({ initial }: { initial: LinkoOpsAdminData 
           <input type="checkbox" checked={s.dailySummary.enabled} onChange={e => setS({ ...s, dailySummary: { ...s.dailySummary, enabled: e.target.checked } })} className="h-4 w-4 accent-[var(--accent)]" />
           Resumo diário às 9:00
         </label>
+        <label className="flex items-center gap-3 text-sm">
+          <input type="checkbox" checked={s.dailySummary.weekly} onChange={e => setS({ ...s, dailySummary: { ...s.dailySummary, weekly: e.target.checked } })} className="h-4 w-4 accent-[var(--accent)]" />
+          Resumo semanal à segunda às 9:00 (faturação vs semana anterior, margem por transportadora, top clientes, clientes no vermelho e controlo de custos)
+        </label>
         <div className="pl-7">
-          <select aria-label="Canal do resumo diário" value={s.dailySummary.channel} disabled={!s.dailySummary.enabled}
+          <select aria-label="Canal do resumo diário" value={s.dailySummary.channel} disabled={!s.dailySummary.enabled && !s.dailySummary.weekly}
             onChange={e => setS({ ...s, dailySummary: { ...s.dailySummary, channel: e.target.value as "chat" | "email" } })} className={input}>
             <option value="chat">Chat da equipa (canal geral)</option>
             <option value="email" disabled>Email (precisa de aprovação)</option>

@@ -148,3 +148,36 @@ test('calendario: tenant-scoped RPC, consecutive daily rows joined, holidays onl
   assert.deepEqual(out.feriados.map(f => f.nome), ['Natal'])
   assert.match(JSON.parse(await tools.runOpsTool(db, { tenant: T, user: 'u' }, 'calendario', { de: '2026-12-20', ate: '2026-01-01' }, { billing: async () => ({}), clients: async () => [] })).erro, /Período inválido/)
 })
+
+test('cost control: below cost, no cost, manual price and off-tariff are separated', () => {
+  const insights = load('lib/assistant/ops-insights.ts')
+  const r = (id, sell, buy, o = {}) => ({ id, client_id: 'c', status: 'entregue', carrier_code: 'ctt', sell_price: sell, buy_price: buy, created_at: '2026-12-01T10:00:00Z', recipient_zip4: '1000', ...o })
+  const rows = [r('ok', 5, 3), r('loss', 3, 4.5), r('nocost', 5, 0), r('manual', 9, 3), r('off', 6, 3), r('old', 5, 3), r('draft', 1, 9, { status: 'rascunho' })]
+  const tariff = new Map([['ok', { manual: false, expectedCents: 500 }], ['loss', { manual: false, expectedCents: 300 }], ['nocost', { manual: false, expectedCents: 500 }],
+    ['manual', { manual: true, expectedCents: 500 }], ['off', { manual: false, expectedCents: 500 }], ['old', { manual: false, expectedCents: null }]])
+  const k = insights.costControl(rows, tariff)
+  assert.deepEqual(k.belowCost.map(b => [b.row.id, b.lossCents]), [['loss', 150]])
+  assert.equal(k.lossCents, 150)
+  assert.deepEqual(k.noCost.map(x => x.id), ['nocost'])
+  assert.deepEqual(k.manual.map(x => x.id), ['manual'])
+  assert.deepEqual(k.offTariff.map(o => [o.row.id, o.expectedCents]), [['off', 500]])
+  assert.equal(k.noTariff, 1)
+})
+
+test('weekly summary: last week is Monday to Sunday, compared with the week before; settings default off', () => {
+  assert.deepEqual(tools.opsRange('semana_passada', '2026-12-14'), { from: '2026-12-07', to: '2026-12-13', label: 'semana passada' })
+  assert.deepEqual(tools.opsRange('semana_passada', '2026-12-13'), { from: '2026-11-30', to: '2026-12-06', label: 'semana passada' })
+  assert.equal(settings.normalizeLinkoOpsSettings({}).dailySummary.weekly, false)
+  assert.equal(settings.normalizeLinkoOpsSettings({ dailySummary: { weekly: true } }).dailySummary.weekly, true)
+  const text = summary.opsWeeklySummaryText(
+    { periodo: 'semana passada (07/12/2026 a 13/12/2026)', total: { faturado_sem_iva: '800,00 €', envios: 200, clientes_ativos: 15, margem_sem_iva: '200,00 €', margem_pct: '25 %' },
+      periodo_anterior: { faturado_sem_iva: '700,00 €', envios: 180, variacao_faturado: '+14,3 %' }, mais_envios: [{ cliente: 'Loja A', envios: 90, faturado_sem_iva: '360,00 €' }], cairam: [{ cliente: 'Loja B', periodo_anterior: 20, envios: 5 }] },
+    { por_transportadora: [{ nome: 'CTT Expresso', margem_sem_iva: '190,00 €', margem_pct: '26 %', envios: 195 }] },
+    { totais: { vermelho: 1 }, vermelho: [{ cliente: 'Loja C', motivos: ['sem envios há 20 dias'] }] },
+    { abaixo_do_custo: { total: 2, perda_sem_iva: '3,10 €' }, sem_custo_registado: { total: 4 }, preco_alterado_a_mao: { total: 1 }, fora_da_tabela: { total: 0 } })
+  assert.match(text, /Faturado: 800,00 € sem IVA, 200 envios, 15 clientes \(semana anterior: 700,00 €, 180 envios, \+14,3 %\)/)
+  assert.match(text, /Top 5 clientes: Loja A \(90 envios, 360,00 €\)/)
+  assert.match(text, /Caíram: Loja B \(20 → 5\)/)
+  assert.match(text, /No vermelho \(1\): Loja C: sem envios há 20 dias/)
+  assert.match(text, /2 abaixo do custo \(perda 3,10 €\), 4 sem custo, 1 com preço alterado à mão, 0 fora da tabela/)
+})
