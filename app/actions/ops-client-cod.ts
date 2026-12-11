@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { loadOpsCodWorkflow } from '@/lib/services/reembolsos/ops-cod-workflow'
+import { loadOpsCodWorkflow, MISSING_REVIEWED_ACTION } from '@/lib/services/reembolsos/ops-cod-workflow'
 import { requestClientCodPayout, recordCodRequestPayment, setCodDispute } from '@/lib/services/reembolsos/client-cod-payout'
 import { requirePermission } from '@/lib/auth/context'
 import { createAdminClient } from '@/lib/supabase/server'
@@ -49,6 +49,15 @@ export async function setOpsCodDisputeAction(clientId:string,shipmentId:string,r
   const ctx=await requirePermission('Faturação & Contas Correntes');validateClientId(clientId)
   const result=await setCodDispute(createAdminClient(),ctx,clientId,shipmentId,reason)
   refreshCodPages();return result
+}
+
+/** Marks Excel divergence lines as verified: they leave the list and the tab count. The import records are not changed. */
+export async function markOpsCodMissingReviewedAction(keys:string[]) {
+  const ctx=await requirePermission('Faturação & Contas Correntes')
+  if(!Array.isArray(keys)||!keys.length||keys.length>20000||!keys.every(key=>typeof key==='string'&&/^[\w-]{1,80}:\d{1,6}$/.test(key))) throw new Error('Linhas inválidas.')
+  const {error}=await createAdminClient().from('audit_log').insert({id:crypto.randomUUID(),tenant_id:ctx.tenant_id,user_id:ctx.user.id,action:MISSING_REVIEWED_ACTION,details:{keys,reviewedAt:new Date().toISOString()}})
+  if(error) throw new Error('Não foi possível marcar as linhas como verificadas.')
+  refreshCodPages();return {success:true as const}
 }
 
 export async function getOpsCodReceiptAction(clientId:string,requestId:string,format:'pdf'|'xlsx'='pdf') {

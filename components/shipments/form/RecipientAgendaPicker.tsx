@@ -21,7 +21,7 @@ const shortDate = (value?: string) => {
   return day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.split("-").reverse().join("/") : ""
 }
 
-function matches(row: Destinatario, query: string) {
+export function matches(row: Destinatario, query: string) {
   const words = fold(query).split(/\s+/).filter(Boolean)
   if (!words.length) return true
   const haystack = fold([row.name, row.address, row.postal_code, row.city, row.country, row.email, row.nif].join(" "))

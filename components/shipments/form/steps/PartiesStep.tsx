@@ -7,7 +7,7 @@ import { usePostalCodeLookup } from "@/lib/hooks/usePostalCodeLookup"
 import { useRecipientAgenda } from "@/lib/hooks/useRecipientAgenda"
 import { PostalAddressSuggestions } from "@/components/postal-address-suggestions"
 import { FormField, FormSection, inputClass, secondaryButton } from "../fields"
-import { RecipientAgendaPicker } from "../RecipientAgendaPicker"
+import { RecipientAgendaPicker, matches } from "../RecipientAgendaPicker"
 import type { Destinatario } from "@/app/ops/entidades/destinatarios/types"
 import type { ShipmentFormValues } from "../schema"
 import type { ShipmentQuote } from "../useShipmentQuote"
@@ -35,7 +35,15 @@ export function PartiesStep({ clientId, quote }: { clientId: string; quote: Ship
   const [senderExpanded, setSenderExpanded] = useState(false)
   const senderHasErrors = ["senderName", "senderPostal", "senderCity", "senderAddress", "senderPhone"].some(name => !!form.formState.errors[name as keyof ShipmentFormValues])
   const [agendaOpen, setAgendaOpen] = useState(false)
-  const agenda = useRecipientAgenda(clientId, agendaOpen)
+  // Typing a name loads the agenda once and suggests matching recipients under the field.
+  const [nameTyped, setNameTyped] = useState(false)
+  const [nameFocused, setNameFocused] = useState(false)
+  const agenda = useRecipientAgenda(clientId, agendaOpen || nameTyped)
+  const recipientName = form.watch("recipientName") || ""
+  const nameQuery = recipientName.trim()
+  const suggestions = nameQuery.length < 2 || !nameFocused ? [] : agenda.recipients
+    .filter(row => row.name !== recipientName && quote.countries.some(option => option.code === row.country.trim().toUpperCase()) && matches(row, nameQuery))
+    .slice(0, 5)
   const senderLookup = usePostalCodeLookup({ country: "PT", auto: false, onFound: info => {
     form.setValue("senderCity", info.city, { shouldValidate: true })
     if (!form.getValues("senderAddress") && info.street) form.setValue("senderAddress", info.street)
@@ -72,7 +80,14 @@ export function PartiesStep({ clientId, quote }: { clientId: string; quote: Ship
       </div>
     </details>
     <FormSection dense title="Destinatário" icon={<MapPin size={16} />}>
-      <div className="grid items-end gap-2 sm:grid-cols-2"><FormField compact name="recipientName" label="Nome / empresa" autoComplete="shipping name" /><button type="button" className={`${secondaryButton} min-h-10 w-full px-3 py-2 text-xs sm:w-auto`} aria-expanded={agendaOpen} onClick={() => setAgendaOpen(value => !value)}><BookUser size={15} />Agenda de destinatários</button></div>
+      <div className="grid items-end gap-2 sm:grid-cols-2"><div className="relative" onFocus={() => setNameFocused(true)}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setNameFocused(false) }}><FormField compact name="recipientName" label="Nome / empresa" autoComplete="off" onValueChange={value => { if (value.trim().length >= 2) setNameTyped(true) }} />
+        {!agendaOpen && suggestions.length > 0 && <ul aria-label="Sugestões da agenda" className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-lg">
+          {suggestions.map(row => <li key={row.id}><button type="button" onMouseDown={event => event.preventDefault()} onClick={() => { chooseRecipient(row); setNameFocused(false) }} className="block w-full px-3 py-2 text-left hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:outline-none">
+            <span className="block truncate text-sm font-medium text-zinc-900">{row.name}</span>
+            <span className="block truncate text-xs text-zinc-500">{[row.address, [row.postal_code, row.city].filter(Boolean).join(" "), row.country].filter(Boolean).join(" · ")}</span>
+          </button></li>)}
+        </ul>}</div><button type="button" className={`${secondaryButton} min-h-10 w-full px-3 py-2 text-xs sm:w-auto`} aria-expanded={agendaOpen} onClick={() => setAgendaOpen(value => !value)}><BookUser size={15} />Agenda de destinatários</button></div>
       {agendaOpen && <RecipientAgendaPicker recipients={agenda.recipients} loading={agenda.loading} error={agenda.error}
         allowedCountries={quote.countries.map(option => option.code)} onChoose={chooseRecipient} onClose={() => setAgendaOpen(false)} />}
       <div className="grid gap-2 sm:grid-cols-3"><label className="space-y-1 text-xs font-medium text-zinc-700">País

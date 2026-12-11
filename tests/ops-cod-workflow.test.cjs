@@ -25,7 +25,7 @@ test('bulk management separates delivered collections, unconfirmed money and per
  assert.deepEqual(data.rows.filter(r=>r.delivered&&r.state==='unconfirmed').map(r=>r.id),['awaiting'])
  assert.equal(data.clients.find(c=>c.id===A).availableCents,1000)
  assert.equal(data.clients.find(c=>c.id===B).availableCents,3000)
- assert.deepEqual(data.missing,[{tracking:'OLD-GUIDE',amountCents:1234,filename:'legacy.xls',lineNumber:4,reason:'Guia não encontrada no TMS.'}])
+ assert.deepEqual(data.missing,[{key:'missing:0',tracking:'OLD-GUIDE',amountCents:1234,filename:'legacy.xls',lineNumber:4,reason:'Guia não encontrada no TMS.'}])
  assert.doesNotMatch(JSON.stringify(data),/PRIVATE/)
  assert.equal(h.db.writes.length,0)
  for(const query of h.db.queries)assert.ok(query.filters.some(f=>f.field==='tenant_id'&&f.value===T))
@@ -138,6 +138,14 @@ test('the selected payment day is preserved in the ledger, portal, OPS and recei
  await service.recordCodRequestPayment(h.db.client,staff,A,request.requestId,'RETRY','2026-10-28')
  const repeated=(await service.readCodPayoutBox(h.db.client,T,A)).requests[0]
  assert.equal(repeated.paidAt,'2026-10-29');assert.equal(repeated.paidRecordedAt,timestamp)
+})
+test('Excel divergences marked as verified leave the list; other lines stay',async()=>{
+ const h=fixture()
+ h.tables.audit_log.push({id:'missing',tenant_id:T,action:'reembolso_batch',created_at:'2026-10-30',details:{filename:'legacy.xls',carrier:'ctt',clientSummaries:[],items:[{carrierTracking:'OLD-1',amount:1,lineNumber:4},{carrierTracking:'OLD-2',amount:2,lineNumber:5}]}})
+ const api=createLoader({'node:crypto':require('node:crypto'),'next/cache':{revalidatePath(){}},'@/lib/auth/context':{requirePermission:async()=>({...staff,user:{id:'u1'}})},'@/lib/supabase/server':{createAdminClient:()=>h.db.client}})('app/actions/ops-client-cod.ts')
+ await assert.rejects(api.markOpsCodMissingReviewedAction(['bad key']),/Linhas inválidas/)
+ await api.markOpsCodMissingReviewedAction(['missing:0'])
+ assert.deepEqual((await workflow.loadOpsCodWorkflow(h.db.client,T)).missing.map(r=>r.tracking),['OLD-2'])
 })
 test('blank, impossible and future payment dates are rejected before database reads, including missing dates on the public action',async()=>{
  const h=fixture()

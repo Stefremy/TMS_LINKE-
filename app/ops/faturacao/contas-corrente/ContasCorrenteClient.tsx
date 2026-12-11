@@ -17,6 +17,8 @@ import { PENDING_FILTERS, PENDING_SORTS, viewPendingClients, type PendingFilter,
 import { InvoiceIssueButton } from "./InvoiceIssueButton"
 import { AnimatedDisclosure } from "./AnimatedDisclosure"
 import { StoreAvatar } from "./StoreAvatar"
+import { resolveShipmentTaxRate } from "@/lib/billing/shipment-invoice-lines"
+import { outstandingWithVat } from "@/lib/billing/planning"
 import { PeriodStatementCard } from './PeriodStatementCard'
 import type { PeriodStatement } from '@/lib/billing/recurring-statements'
 import { billingViewFiltersUrl, type BillingViewSelection } from "@/lib/billing/view-filters"
@@ -325,8 +327,10 @@ export default function ContasCorrenteClient({
       shipments: ShipmentRecord[]
       activeCount: number
       totalValue: number
+      totalGross: number
       clientUnpaid: BillingStatement[]
       unpaidTotal: number
+      unpaidGross: number
     }>()
     
     const unpaidByStore = new Map(groupInvoiceArchive(clients, unpaidStatements).map(group => [group.key, group.statements]))
@@ -334,14 +338,19 @@ export default function ContasCorrenteClient({
       if (periodClientFilter && c.id !== periodClientFilter) return
       const clientUnpaid = unpaidByStore.get(`store:${c.id}`) || []
       const unpaidTotal = clientUnpaid.reduce((acc: number, s) => acc + Number(s.outstanding_value ?? s.total_value ?? 0), 0)
+      // Outstanding with VAT: the issued invoice's gross, scaled to what is still owed.
+      const unpaidGross = clientUnpaid.reduce((acc: number, s) => acc + (outstandingWithVat(s.invoice_gross == null ? null : Math.round(Number(s.invoice_gross) * 100),
+        Math.round(Number(s.outstanding_value ?? s.total_value ?? 0) * 100), Math.round(Number(s.total_value || 0) * 100)) ?? Math.round(Number(s.outstanding_value ?? s.total_value ?? 0) * 123)) / 100, 0)
 
       map.set(c.id, { 
         client: c, 
         shipments: [], 
         activeCount: 0, 
         totalValue: 0,
+        totalGross: 0,
         clientUnpaid,
-        unpaidTotal
+        unpaidTotal,
+        unpaidGross
       })
     })
     
@@ -362,6 +371,8 @@ export default function ContasCorrenteClient({
       if (!excludedShipmentIds.has(s.id)) {
         entry.activeCount++
         entry.totalValue += Number(s.sell_price || 0)
+        // Same VAT rule as the invoice: islands and exports are exempt.
+        entry.totalGross += Number(s.sell_price || 0) * (1 + resolveShipmentTaxRate(s as Parameters<typeof resolveShipmentTaxRate>[0]).vatRate / 100)
       }
     })
     
@@ -496,9 +507,10 @@ export default function ContasCorrenteClient({
             className="text-[11px] font-semibold text-[var(--accent)] hover:underline">Limpar</button>}
         </div>
         <div className="bg-[var(--surface-muted)] border-b border-[var(--border-subtle)] px-6 py-3.5 tms-wide-grid grid-cols-12 gap-4 items-center">
-          <div className="col-span-4 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Cliente</div>
-          <div className="col-span-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Estado</div>
+          <div className="col-span-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Cliente</div>
+          <div className="col-span-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Estado</div>
           <div className="col-span-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)] text-right">Valor s/ IVA</div>
+          <div className="col-span-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)] text-right">Total c/ IVA</div>
           <div className="col-span-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)] text-right">Ação</div>
         </div>
         
@@ -515,7 +527,7 @@ export default function ContasCorrenteClient({
                <p className="text-xs text-[var(--text-tertiary)] mt-1">Todos os envios para este período já foram faturados ou não existem envios.</p>
              </div>
           ) : (
-            visibleClients.map(({ client, shipments, activeCount, totalValue, clientUnpaid, unpaidTotal }) => {
+            visibleClients.map(({ client, shipments, activeCount, totalValue, totalGross, clientUnpaid, unpaidTotal, unpaidGross }) => {
               const isExpanded = expandedClient === client.id
               return (
                 <div key={client.id} className="flex flex-col transition-colors hover:bg-[var(--surface-muted)]/50">
@@ -548,9 +560,10 @@ export default function ContasCorrenteClient({
                     </div>
                     
                     <div className="tms-billing-total text-right">
+                      <span className="tms-mobile-only justify-end text-[10px] uppercase tracking-wide text-[var(--text-tertiary)]">s/ IVA</span>
                       {shipments.length > 0 ? (
                         <>
-                          <p className="font-semibold text-[var(--text-primary)] text-sm tabular-nums">
+                          <p className="text-[var(--text-secondary)] text-sm tabular-nums">
                             {totalValue.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
                           </p>
                           {clientUnpaid.length > 0 && (
@@ -561,8 +574,33 @@ export default function ContasCorrenteClient({
                         </>
                       ) : (
                         <>
-                          <p className="font-semibold text-[var(--status-warning)] text-sm tabular-nums">
+                          <p className="text-[var(--status-warning)] text-sm tabular-nums">
                             {unpaidTotal.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
+                          </p>
+                          <p className="text-[11px] font-medium text-[var(--status-warning)] mt-0.5">
+                            por liquidar
+                          </p>
+                        </>
+                      )}
+                    </div>
+                    
+                    <div className="tms-billing-total text-right">
+                      <span className="tms-mobile-only justify-end text-[10px] uppercase tracking-wide text-[var(--text-tertiary)]">c/ IVA</span>
+                      {shipments.length > 0 ? (
+                        <>
+                          <p className="font-semibold text-[var(--text-primary)] text-sm tabular-nums">
+                            {totalGross.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
+                          </p>
+                          {clientUnpaid.length > 0 && (
+                            <p className="text-[11px] font-medium text-[var(--status-warning)] tabular-nums mt-0.5">
+                              + {unpaidGross.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € por liquidar
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-semibold text-[var(--status-warning)] text-sm tabular-nums">
+                            {unpaidGross.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
                           </p>
                           <p className="text-[11px] font-medium text-[var(--status-warning)] mt-0.5">
                             por liquidar

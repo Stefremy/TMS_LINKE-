@@ -11,8 +11,9 @@ import { parseCodPayoutBox, payoutBoxId } from './client-cod-payout'
 export interface OpsCodWorkflowRow extends ClientCodRow { clientId:string; clientName:string; clientCode:string; delivered:boolean; requested:boolean; deliveredDate:string|null }
 export interface OpsCodWorkflowRequest { id:string; clientId:string; clientName:string; clientCode:string; createdAt:string; amountCents:number; tracking:string[]; shipmentIds:string[]; state:'requested'|'paid'|'review'; paidAt?:string; paymentRef?:string }
 export interface OpsCodWorkflowClient extends OpsCodClient { availableCents:number; pendingCents:number; paidCents:number; availableIds:string[] }
-export interface OpsCodMissingGuide { tracking:string; amountCents:number; filename:string; lineNumber:number; reason?:string; clientId?:string; shipmentId?:string }
+export interface OpsCodMissingGuide { key:string; tracking:string; amountCents:number; filename:string; lineNumber:number; reason?:string; clientId?:string; shipmentId?:string }
 export interface OpsCodWorkflowData { rows:OpsCodWorkflowRow[]; clients:OpsCodWorkflowClient[]; requests:OpsCodWorkflowRequest[]; missing:OpsCodMissingGuide[] }
+export const MISSING_REVIEWED_ACTION='reembolso_missing_reviewed'
 const record=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{}
 
 /** Bulk OPS reader. It shares the portal's ownership, statement and payout rules without one query per store. */
@@ -35,6 +36,14 @@ export async function loadOpsCodWorkflow(db:SupabaseClient,tenant:string):Promis
     const declaration=declarations.get(item.id)
     item.cod_enabled=declaration?.enabled
     item.cod_value=declaration?.cents!==null&&declaration?.cents!==undefined?declaration.cents/100:null
+  }
+  // Lines OPS marked as verified: hidden from the list and the tab count; new imports still show.
+  const reviewedKeys=new Set<string>()
+  for(let offset=0;;offset+=1000) {
+    const {data,error}=await db.from('audit_log').select('details').eq('tenant_id',tenant).eq('action',MISSING_REVIEWED_ACTION).range(offset,offset+999)
+    if(error||!data) throw new Error('Não foi possível carregar as divergências verificadas.')
+    for(const row of data) { const keys=record(row.details).keys; if(Array.isArray(keys)) for(const key of keys) if(typeof key==='string') reviewedKeys.add(key) }
+    if(data.length<1000) break
   }
   const owned=new Map(shipments.map(s=>[s.id,s])),settlements=new Map<string,CodSettlement[]>(),boxes=new Map<string,CodPayoutBox>(),missing:OpsCodMissingGuide[]=[]
   for(let offset=0;;offset+=1000) {
@@ -60,13 +69,14 @@ export async function loadOpsCodWorkflow(db:SupabaseClient,tenant:string):Promis
           values.push(codSettlementFromItem(details.carrier,summary,item,shipment));settlements.set(id,values)
         }
       }
-      if(Array.isArray(details.items)) for(const rawItem of details.items) {
-        const item=record(rawItem)
+      if(Array.isArray(details.items)) for(const [index,rawItem] of details.items.entries()) {
+        const item=record(rawItem),key=`${row.id}:${index}`
+        if(reviewedKeys.has(key)) continue
         const tracking=typeof item.carrierTracking==='string'?item.carrierTracking.trim():''
         const notFound=!tracking||!knownTracking.has(tracking.toUpperCase())
         if(notFound||item.reconcileStatus==='unmatched'||item.reconcileStatus==='value_mismatch') {
           const shipment=typeof item.shipmentId==='string'?owned.get(item.shipmentId):undefined
-          missing.push({tracking:tracking||'Sem tracking',amountCents:typeof item.amount==='number'&&Number.isFinite(item.amount)?Math.round(item.amount*100):0,filename:typeof details.filename==='string'?details.filename:'Extrato',lineNumber:typeof item.lineNumber==='number'?item.lineNumber:0,
+          missing.push({key,tracking:tracking||'Sem tracking',amountCents:typeof item.amount==='number'&&Number.isFinite(item.amount)?Math.round(item.amount*100):0,filename:typeof details.filename==='string'?details.filename:'Extrato',lineNumber:typeof item.lineNumber==='number'?item.lineNumber:0,
             reason:typeof item.reconcileReason==='string'?item.reconcileReason:notFound?'Guia não encontrada no TMS.':'O tracking, o cliente, o valor ou as datas não coincidem com o envio.',
             ...(shipment&&(!item.clientId||item.clientId===shipment.client_id)?{clientId:shipment.client_id,shipmentId:shipment.id}:{})})
         }

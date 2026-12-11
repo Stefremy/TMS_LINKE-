@@ -34,6 +34,8 @@ const storageKey = (clientId: string) => `linko:${clientId}`
 /** Linko's button size and the minimum gap to the screen edge, in px. */
 const SIZE = 120, EDGE = 12
 const POSITION_KEY = 'linko:position'
+/** Phones only: Linko tucked away into a small avatar button. */
+const TUCKED_KEY = 'linko:tucked'
 type Position = { right: number; bottom: number }
 /** Keeps the button fully on screen (also after the window is resized). */
 const clampPosition = (p: Position): Position => ({
@@ -71,6 +73,15 @@ export function LinkoAssistant() {
   const [position, setPosition] = useState<Position | null>(null)
   const drag = useRef<{ x: number; y: number; from: Position; moved: boolean } | null>(null)
   const dragged = useRef(false)
+  const [tucked, setTucked] = useState(false)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore once from localStorage after mount
+    try { setTucked(localStorage.getItem(TUCKED_KEY) === '1') } catch { /* storage unavailable */ }
+  }, [])
+  const tuck = (value: boolean) => {
+    setTucked(value)
+    try { if (value) localStorage.setItem(TUCKED_KEY, '1'); else localStorage.removeItem(TUCKED_KEY) } catch { /* storage unavailable */ }
+  }
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || 'null') as Position | null
@@ -288,7 +299,16 @@ export function LinkoAssistant() {
     </div>
   )
 
-  return (
+  return (<>
+    {/* Tucked on phones: a small tab on the right edge, where it covers no buttons; the dragged position does not apply. */}
+    {tucked && !panel.open && (
+      <button type="button" onClick={() => tuck(false)} aria-label={teamUnread > 0 ? `Mostrar o Linko: ${teamUnread} mensagens novas da equipa Linke` : 'Mostrar o Linko'} title="Mostrar o Linko"
+        className="fixed right-0 top-1/2 z-50 flex h-14 w-8 -translate-y-1/2 items-center justify-start overflow-visible rounded-l-full bg-[var(--accent)] pl-1 shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)]/40 print:hidden lg:hidden">
+        {/* eslint-disable-next-line @next/next/no-img-element -- small static avatar */}
+        <img src="/linko/linko-acordado.jpg" alt="" className="h-6 w-6 rounded-full object-cover object-[50%_30%] ring-2 ring-white" />
+        {teamUnread > 0 && <UnreadBadge count={teamUnread} className="-left-2 -top-2" />}
+      </button>
+    )}
     <div style={placement} className={`fixed z-50 flex gap-3 print:hidden ${onTop ? 'flex-col-reverse' : 'flex-col'} ${onLeft ? 'items-start' : 'items-end'} ${position ? '' : 'bottom-20 right-4 lg:bottom-6 lg:right-6'}`}>
       {panel.mounted && (
         <section aria-label="Linko, assistente virtual" onAnimationEnd={panel.onAnimationEnd}
@@ -343,7 +363,11 @@ export function LinkoAssistant() {
         </section>
       )}
 
-      <div className="relative">
+      <div className={`relative ${tucked && !panel.open ? 'max-lg:hidden' : ''}`}>
+        {!panel.open && <button type="button" onClick={() => { tuck(true); setHello(false) }} aria-label="Esconder o Linko" title="Esconder o Linko"
+          className={`absolute -top-1 ${onLeft ? '-right-1' : '-left-1'} z-10 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-bg)] text-[var(--text-tertiary)] shadow-md lg:hidden`}>
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>}
         {hello && available && !panel.open && !sleeping && (
           <div className={`absolute bottom-3 ${onLeft ? 'left-[calc(100%+10px)]' : 'right-[calc(100%+10px)]'} w-max max-w-[220px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 text-xs text-[var(--text-primary)] shadow-lg`}>
             {hi} Sou o Linko. Precisa de ajuda?
@@ -362,6 +386,8 @@ export function LinkoAssistant() {
               autoPlay={m === 'awake'} poster={m === 'awake' ? '/linko/linko-acordado.png' : undefined}
               onEnded={() => onClipEnded(m)} aria-hidden="true"
               className={`absolute inset-0 h-full w-full object-contain ${m === mood ? 'opacity-100' : 'opacity-0'}`}>
+              {/* Safari/iOS can't show WebM transparency (black box): it takes the HEVC-alpha .mov; other browsers skip it. */}
+              <source src={`/linko/linko-${CLIPS[m].name}.mov`} type='video/quicktime; codecs="hvc1"' />
               <source src={`/linko/linko-${CLIPS[m].name}.webm`} type="video/webm" />
             </video>
           ))}
@@ -384,7 +410,7 @@ export function LinkoAssistant() {
         {hello && !panel.open && !sleeping && !teamUnread && <span aria-hidden="true" className="pointer-events-none absolute -bottom-1 -right-1 h-8 w-8 rounded-full bg-[var(--accent)] opacity-60 motion-safe:animate-ping" />}
       </div>
     </div>
-  )
+  </>)
 }
 
 function Bubble({ role, children }: { role: 'user' | 'assistant'; children: ReactNode }) {
